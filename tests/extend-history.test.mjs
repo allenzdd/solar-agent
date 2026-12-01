@@ -38,3 +38,17 @@ test('midnight cutoff counts only dates with stored samples',async()=>{
   assert.equal(history.window.endDate,'2026-11-03');
   assert.equal(history.datasets[0].daily.length,1);
 });
+
+test('server history advances to a real quarter-hour independent of an accelerated snapshot',async()=>{
+  const {maintainHistory}=await import('../server/history-maintenance.mjs');
+  const start=Date.parse('2026-11-03T00:00:00+08:00'), cutoff=start+86400000;
+  const documents={history:await simulateHistory([config],{start,end:cutoff}),workspace:{config:[config],snapshot:{time:{speed:60,utc:cutoff+30*86400000}}}};
+  const snapshot=structuredClone(documents.workspace.snapshot);
+  const store={read:async key=>structuredClone(documents[key]),update:async(key,fn)=>documents[key]=fn(documents[key])};
+  await maintainHistory(store,cutoff+21*60000);
+  assert.equal(documents.history.end,cutoff+15*60000);
+  assert.deepEqual(documents.workspace.snapshot,snapshot);
+  const first=structuredClone(documents.history);
+  await maintainHistory(store,cutoff+24*60000);
+  assert.deepEqual(documents.history,first);
+});

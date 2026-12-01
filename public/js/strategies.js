@@ -25,13 +25,13 @@
   box.append(el('strong','',mode==='backup'?'明日备电计划（演示）':mode==='life'?'明日充放电计划（演示）':'明日收益运行计划（演示）'));
   const legend=el('small','so-legend',mode==='life'?'● 光伏功率(右轴kW)　● SOC(左轴%)':mode==='backup'?'● 电池SOC(%)　▪ 停电时段':'● 电价(右轴元/kWh)　● SOC(左轴%)');box.append(legend);
   const x=h=>25+h/24*260,y=v=>126-v/100*85,line=points=>points.map(v=>x(v.hour)+','+y(v.value)).join(' ');
-  let markup=[0,50,100].map(v=>'<line x1="25" x2="285" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#e4eaf2"/><text x="0" y="'+(y(v)+3)+'" font-size="9" fill="#7b8798">'+v+'%</text>').join('');
-  if(mode==='backup')markup+='<rect x="'+x(p.start)+'" y="33" width="'+(x(p.end)-x(p.start))+'" height="93" fill="#fff0d9"/><text x="'+x(p.start)+'" y="25" font-size="9" fill="#d88a23">停电 '+p.start+':00–'+p.end+':00</text>';
-  else markup+='<rect x="25" y="'+y(p.max)+'" width="260" height="'+(y(p.min)-y(p.max))+'" fill="#f3efff"/><text x="28" y="'+(y(p.max)-4)+'" font-size="9" fill="#9771dd">SOC '+p.min+'%–'+p.max+'%</text>';
-  if(mode==='life'){const max=Math.max(1,...r.rows.map(v=>v.pv));markup+='<polyline fill="none" stroke="#25b98b" stroke-width="1.8" points="'+line(r.rows.map(v=>({hour:v.hour+.5,value:v.pv/max*100})))+'"/><text x="185" y="18" font-size="9" fill="#25a783">光伏峰值 '+n(max)+' kW</text>';}
-  if(mode==='profit'||mode==='arbitrage'){const max=Math.max(.1,p.highPrice);const points=r.rows.flatMap(v=>[{hour:v.hour,value:v.price/max*100},{hour:v.hour+1,value:v.price/max*100}]);markup+='<polyline fill="none" stroke="#f2a022" stroke-width="1.8" points="'+line(points)+'"/><text x="180" y="18" font-size="9" fill="#c78929">峰价 '+p.highPrice+' 元/kWh</text>';}
-  if(mode!=='backup'){const scale=mode==='life'?Math.max(1,...r.rows.map(v=>v.pv)):Math.max(.1,p.highPrice);markup+=[0,50,100].map(v=>'<text x="289" y="'+(y(v)+3)+'" font-size="8" fill="#8d93a1">'+n(scale*v/100,mode==='life'?0:2)+'</text>').join('');}
-  markup+='<polyline fill="none" stroke="'+(mode==='backup'?'#3186fc':'#8e62ee')+'" stroke-width="2.3" points="'+line(r.soc)+'"/>'+[0,6,12,18,24].map(h=>'<text x="'+(x(h)-11)+'" y="145" font-size="9" fill="#7b8798">'+String(h).padStart(2,'0')+':00</text>').join('');
+  let markup=[0,50,100].map(v=>'<line x1="25" x2="285" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--chart-grid)"/><text x="0" y="'+(y(v)+3)+'" font-size="9" fill="var(--chart-axis)">'+v+'%</text>').join('');
+  if(mode==='backup')markup+='<rect x="'+x(p.start)+'" y="33" width="'+(x(p.end)-x(p.start))+'" height="93" fill="var(--strategy-outage-bg)"/><text x="'+x(p.start)+'" y="25" font-size="9" fill="var(--amber)">停电 '+p.start+':00–'+p.end+':00</text>';
+  else markup+='<rect x="25" y="'+y(p.max)+'" width="260" height="'+(y(p.min)-y(p.max))+'" fill="var(--strategy-soc-bg)"/><text x="28" y="'+(y(p.max)-4)+'" font-size="9" fill="var(--chart-soc)">SOC '+p.min+'%–'+p.max+'%</text>';
+  if(mode==='life'){const max=Math.max(1,...r.rows.map(v=>v.pv));markup+='<polyline fill="none" stroke="var(--chart-solar)" stroke-width="1.8" points="'+line(r.rows.map(v=>({hour:v.hour+.5,value:v.pv/max*100})))+'"/><text x="185" y="18" font-size="9" fill="var(--chart-solar)">光伏峰值 '+n(max)+' kW</text>';}
+  if(mode==='profit'||mode==='arbitrage'){const max=Math.max(.1,p.highPrice);const points=r.rows.flatMap(v=>[{hour:v.hour,value:v.price/max*100},{hour:v.hour+1,value:v.price/max*100}]);markup+='<polyline fill="none" stroke="var(--chart-tariff)" stroke-width="1.8" points="'+line(points)+'"/><text x="180" y="18" font-size="9" fill="var(--chart-tariff)">峰价 '+p.highPrice+' 元/kWh</text>';}
+  if(mode!=='backup'){const scale=mode==='life'?Math.max(1,...r.rows.map(v=>v.pv)):Math.max(.1,p.highPrice);markup+=[0,50,100].map(v=>'<text x="289" y="'+(y(v)+3)+'" font-size="8" fill="var(--chart-axis)">'+n(scale*v/100,mode==='life'?0:2)+'</text>').join('');}
+  markup+='<polyline fill="none" stroke="'+(mode==='backup'?'var(--chart-blue)':'var(--chart-soc)')+'" stroke-width="2.3" points="'+line(r.soc)+'"/>'+[0,6,12,18,24].map(h=>'<text x="'+(x(h)-11)+'" y="145" font-size="9" fill="var(--chart-axis)">'+String(h).padStart(2,'0')+':00</text>').join('');
   svg.setAttribute('viewBox','0 0 320 153');svg.setAttribute('role','img');svg.setAttribute('aria-label','储能策略演示曲线；SOC保持在'+p.min+'%到'+p.max+'%之间，非真实预测');svg.innerHTML=markup;box.append(svg);return box;
  }
  function metric(label,value,note){const e=el('div','so-metric');e.append(el('small','',label),el('b','',value),el('span','',note));return e;}
@@ -162,11 +162,12 @@
      svg.setAttribute('viewBox','0 0 320 105');
      const line=document.createElementNS(svg.namespaceURI,'polyline');
      line.setAttribute('points',endpoints.map(([h,v])=>(12+h*12)+','+(90-v*.8)).join(' '));
-     line.setAttribute('stroke','#8e62ee');line.setAttribute('stroke-width','2.3');line.setAttribute('fill','none');
+     line.setAttribute('stroke','var(--chart-soc)');line.setAttribute('stroke-width','2.3');line.setAttribute('fill','none');
      svg.append(line);
      for(const [h,v] of endpoints){
        const label=document.createElementNS(svg.namespaceURI,'text');
        label.setAttribute('x',12+h*12);label.setAttribute('y',100);label.setAttribute('font-size','8');
+       label.setAttribute('fill','var(--chart-axis)');
        label.setAttribute('text-anchor','middle');label.textContent=h+':00';svg.append(label);
      }
      graph.append(svg);

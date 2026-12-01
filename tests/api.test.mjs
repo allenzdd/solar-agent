@@ -11,7 +11,9 @@ const body = { messages: [{ role: 'user', content: 'hello' }], stream: true };
 test('configuration never exposes secret; invalid method and malformed input are rejected', async () => {
   const api = createApi({ fetchImpl: () => { throw new Error('must not call provider'); } });
   const config = await (await api(new Request('https://solar.test/api/config'), env)).json();
-  assert.deepEqual(config, { service: 'solar-monitor', configured: true, model: 'deepseek-flash' });
+  const {welcomeQuestions,...service}=config;
+  assert.ok(welcomeQuestions.every(group=>group.every(item=>item.question && item.title)));
+  assert.deepEqual(service, { service: 'solar-monitor', configured: true, model: 'deepseek-flash' });
   assert.equal((await api(new Request('https://solar.test/api/chat'), env)).status, 405);
   assert.equal((await api(request(body), {})).status, 503);
   for (const messages of [[], [null], [{ role: 'tool', content: 'bad' }], [{ role: 'user', content: [null] }]]) {

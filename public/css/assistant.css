@@ -1,7 +1,7 @@
 /* Shared by the assistant, its inline tools and the adjacent status bar. */
 .screen:has(.xiaoyuan.open) {
   --xy-canvas: #0c1323;
-  --xy-action: #235aeb;
+  --xy-action: var(--action);
   --xy-shadow: 0 5px 18px #03091335;
 }
 :root[data-theme="light"] .screen:has(.xiaoyuan.open) {
@@ -10,6 +10,7 @@
 }
 .xiaoyuan {
   --page: var(--xy-canvas);
+  --surface: #10192a;
   --card: #151f33;
   --panel: #101a2d;
   --raised: #1c2a43;
@@ -29,6 +30,7 @@
   --xy-violet: #bca5ff;
 }
 :root[data-theme="light"] .xiaoyuan {
+  --surface: #f6f8fc;
   --card: #fff;
   --panel: #f6f8fc;
   --raised: #eef3fb;

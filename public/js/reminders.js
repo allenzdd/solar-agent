@@ -154,12 +154,12 @@
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 320 144');svg.setAttribute('role','img');
     svg.setAttribute('aria-label','逆变器温度观测与线性趋势外推；当前 '+r.currentC+' 摄氏度');
-    svg.innerHTML=[20,40,70,90].map(t=>'<line x1="32" y1="'+y(t)+'" x2="298" y2="'+y(t)+'" stroke="#dce3ec"/><text x="2" y="'+(y(t)+4)+'" font-size="10" fill="#68778b">'+t+'℃</text>').join('')+
-      '<line x1="32" y1="'+y(70)+'" x2="298" y2="'+y(70)+'" stroke="#e85b62" stroke-dasharray="4 4"/>'+
-      '<polyline fill="none" stroke="#25aa88" stroke-width="2.5" points="'+points.map(p=>x(p.utc)+','+y(p.temperature)).join(' ')+'"/>'+
-      (r.forecastUtc?'<line x1="'+x(now)+'" y1="'+y(r.currentC)+'" x2="'+x(r.forecastUtc)+'" y2="'+y(70)+'" stroke="#ed626b" stroke-width="2" stroke-dasharray="5 4"/>':'')+
-      '<circle cx="'+x(now)+'" cy="'+y(r.currentC)+'" r="4" fill="#f29b35"/>'+
-      '<text x="32" y="135" font-size="10" fill="#68778b">观测</text><text x="218" y="135" font-size="10" fill="#68778b">'+(r.forecastUtc?'预计 +'+r.etaMinutes+' 分钟':'当前')+'</text>';
+    svg.innerHTML=[20,40,70,90].map(t=>'<line x1="32" y1="'+y(t)+'" x2="298" y2="'+y(t)+'" stroke="var(--chart-grid)"/><text x="2" y="'+(y(t)+4)+'" font-size="10" fill="var(--chart-axis)">'+t+'℃</text>').join('')+
+      '<line x1="32" y1="'+y(70)+'" x2="298" y2="'+y(70)+'" stroke="var(--red)" stroke-dasharray="4 4"/>'+
+      '<polyline fill="none" stroke="var(--chart-solar)" stroke-width="2.5" points="'+points.map(p=>x(p.utc)+','+y(p.temperature)).join(' ')+'"/>'+
+      (r.forecastUtc?'<line x1="'+x(now)+'" y1="'+y(r.currentC)+'" x2="'+x(r.forecastUtc)+'" y2="'+y(70)+'" stroke="var(--red)" stroke-width="2" stroke-dasharray="5 4"/>':'')+
+      '<circle cx="'+x(now)+'" cy="'+y(r.currentC)+'" r="4" fill="var(--chart-tariff)"/>'+
+      '<text x="32" y="135" font-size="10" fill="var(--chart-axis)">观测</text><text x="218" y="135" font-size="10" fill="var(--chart-axis)">'+(r.forecastUtc?'预计 +'+r.etaMinutes+' 分钟':'当前')+'</text>';
     box.append(svg,make('div','xr-risk-current','当前 '+r.currentC+'℃ · '+(r.rateCPerMinute!==null?'升温 '+r.rateCPerMinute+'℃/仿真分钟':'待持续观测')),
       make('small','',r.currentC>=r.thresholdC?'已达到 70℃ 演示阈值，请优先排查。':'若趋势持续，预计约 '+r.etaMinutes+' 个仿真分钟后达到 70℃ 演示阈值。'),
       make('small','', (e.demo?'本案例为手动启动的温升演练。':'实线为已收到的模拟温度采样。')+'虚线为线性外推，非已发生数据；阈值以厂家规范为准。'));

@@ -20,9 +20,16 @@
   --border: rgba(255,255,255,.09);
   --divider: rgba(255,255,255,.07);
   --soft: rgba(255,255,255,.06);
-  --green: #30d158;
-  --red: #ff453a;
-  --amber: #ff9f0a;
+  --green: #66dda5;
+  --red: #ff9299;
+  --amber: #ffc274;
+  --action: #2259d7;
+  --chart-grid: #34445f;
+  --chart-axis: #aebed7;
+  --chart-blue: #75aaff;
+  --chart-soc: #c09dff;
+  --chart-solar: #62dfb6;
+  --chart-tariff: #ffc274;
   --navigation: rgba(8,8,10,.92);
   --bottom-fade: linear-gradient(to bottom, transparent, rgba(6,10,26,.9) 40%, #060a1a);
 }
@@ -30,7 +37,7 @@
   color-scheme: light;
   --color-scheme: light;
   --page: #f0f7ff;
-  --canvas: #e8f3ff;
+  --canvas: #eef3fa;
   --surface: #f3f9ff;
   --panel: #f8fbff;
   --card: #fbfdff;
@@ -48,13 +55,26 @@
   --border: rgba(34,52,83,.13);
   --divider: rgba(34,52,83,.09);
   --soft: rgba(34,52,83,.05);
-  --green: #168348;
-  --red: #d13738;
-  --amber: #a16308;
+  --green: #146c48;
+  --red: #ab3a48;
+  --amber: #8d510a;
+  --action: #235aeb;
+  --chart-grid: #ced9ea;
+  --chart-axis: #536582;
+  --chart-blue: #245bc5;
+  --chart-soc: #7042bf;
+  --chart-solar: #087a5a;
+  --chart-tariff: #9e5607;
   --navigation: rgba(247,251,255,.96);
   --bottom-fade: linear-gradient(to bottom, transparent, rgba(240,247,255,.94) 40%, #f0f7ff);
 }
-html body { color:var(--text-body); background:#fff; }
+:root, .screen, .xiaoyuan {
+  --info-bg: color-mix(in srgb, var(--accent-text) 11%, var(--card));
+  --success-bg: color-mix(in srgb, var(--green) 11%, var(--card));
+  --warning-bg: color-mix(in srgb, var(--amber) 11%, var(--card));
+  --danger-bg: color-mix(in srgb, var(--red) 11%, var(--card));
+}
+html body { color:var(--text-body); background:var(--canvas); }
 .theme-trigger { width:100%; text-align:left; border:0; font:inherit; }
 .theme-choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; }
 .theme-choice { display:flex; flex-direction:column; align-items:center; gap:12px; padding:20px 12px; border:1px solid var(--border); border-radius:16px; color:var(--text); background:var(--card); font:inherit; cursor:pointer; }
@@ -67,7 +87,6 @@ html body { color:var(--text-body); background:#fff; }
 :root .msg.user .bubble, :root .btn.primary, :root .xy-tool.send, :root .nbadge, :root .sw-del,
 :root .intro-btn-primary, :root .sim-logo, :root .pm-save, :root .soc-save { color:#fff; }
 :root .dynamic-island { background:#101216; }
-:root[data-theme="light"] body { background:#fff; }
 :root[data-theme="light"] .screen svg[stroke="#fff"] { stroke:var(--text); }
 :root[data-theme="light"] .statusbar svg[fill="#fff"],
 :root[data-theme="light"] .screen .more-grid svg[fill="#fff"] { fill:var(--text); }

@@ -2,7 +2,7 @@
 const SOC_MIN = 10, SOC_MAX = 98;   /* 仅作为默认值：每座电站可用自身 socMin / socMax 覆盖 */
 /* ================= 时间 / 时区 / 地理 / 电价 基础库 ================= */
 const D2R = Math.PI / 180;
-const SIMTIME = { utc: Date.now(), speed: 3600, running: true, anchored: false };
+const SIMTIME = { utc: Date.now(), speed: 1, running: true, anchored: false };
 let lastTickWall = Date.now();
 const BAT_MODE_NAME = { auto:'自动', charge:'强制充电', discharge:'强制放电', idle:'待机' };
 const TYPE_NAME = { ci:'工商业', res:'户用' };
@@ -1368,21 +1368,6 @@ function simToggle(){
   if (SIM) simEvent(SIM, SIMTIME.running ? '仿真继续运行' : '仿真已暂停', '#5f6675');
   simRender();
 }
-function simCycleSpeed(){
-  const arr = [1, 60, 180, 600, 3600];
-  SIMTIME.speed = arr[(arr.indexOf(SIMTIME.speed) + 1) % arr.length];
-  if (SIMTIME.speed === 1) {
-    SIMTIME.utc = Date.now();          /* 切回实时：立刻与本地时间对齐 */
-    SIMTIME.anchored = false;
-    lastTickWall = Date.now();
-    if (SIM) simEvent(SIM, '仿真时钟已切回实时（1×），与本机时间同步', '#30d158');
-    toast('实时模式：时钟已与本机时间同步');
-  } else {
-    if (SIM) simEvent(SIM, '时间倍率切换为 ' + SIMTIME.speed + '× 加速', '#3a7afe');
-    toast('演示加速 ' + SIMTIME.speed + '×（时钟会快于真实时间）');
-  }
-  simRender();
-}
 function simSetCloud(v){
   if (!SIM) return;
   SIM.cloud = +v / 100;
@@ -1780,12 +1765,7 @@ function pollCmd(c){
     return;
   }
   if (c.type === 'speed') {
-    const sp = Math.max(1, Math.min(36000, Math.round(+c.value || 1)));
-    SIMTIME.speed = sp;
-    lastTickWall = Date.now();
-    simEvent(SIM || PLANTS[0], '仿真倍速调整为 ' + (sp === 1 ? '实时' : sp + '× 加速') + '（来自 APP 小源）', '#3a7afe');
-    simRender(); publishState();
-    ackCmd(c, true, '仿真时钟已切换为 ' + (sp === 1 ? '实时（1×）' : sp + '× 加速'));
+    ackCmd(c, Number(c.value) === 1, '仿真按实时 1× 运行；请在管理面触发场景演练。');
     return;
   }
   if (c.type === 'power') {
@@ -1840,7 +1820,7 @@ function publishState(){
     v: 3,
     ts: Date.now(),
     time: {
-      utc: SIMTIME.utc, speed: SIMTIME.speed, running: SIMTIME.running,
+      utc: SIMTIME.utc, speed: SIMTIME.speed, running: SIMTIME.running, anchored: SIMTIME.anchored,
       clock: ltBase ? ltBase.clock : '', dateText: ltBase ? ltBase.dateText : '',
       day: ltBase ? ltBase.doy : 1, tz: base ? base.tz : 'Asia/Shanghai',
       tzLabel: ltBase ? ltBase.tzLabel : ''
@@ -1922,7 +1902,7 @@ function syncAppLink(){
 
 function simInit(snapshot){
   SIMTIME.utc = Date.now();
-  SIMTIME.speed = 3600;           /* 默认 3600× 加速（1 秒 = 1 小时）：演示走完一天很快，顶栏可切回实时 */
+  SIMTIME.speed = 1;
   syncAppLink();                  /* 分享链接访问时，把 sharecode 透传给「打开 APP 监控」 */
   // Shared workspace configuration is restored by the management session.                /* 带分享参数访问 → 切到演示模式，配置存独立键 */
 

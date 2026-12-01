@@ -1,0 +1,23 @@
+{
+  "statRetry0": "No context found for objectId 17",
+  "statRetry1": "No context found for objectId 17",
+  "statRetry2": "No context found for objectId 17",
+  "stat": {
+    "mode": "st",
+    "statMode": "day",
+    "kpi": {
+      "power": "5049.92",
+      "day": "12306.68",
+      "rev": "7625.82",
+      "total": "458.63 万度",
+      "sym": "¥"
+    },
+    "rank": 3,
+    "statErr": ""
+  },
+  "chatRetry0": "No context found for objectId 19",
+  "chatRetry1": "No context found for objectId 19",
+  "chatRetry2": "No context found for objectId 19",
+  "chatStreamingSeen": false,
+  "chatText": ""
+}

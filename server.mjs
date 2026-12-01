@@ -1,4 +1,5 @@
 ﻿import http from 'node:http';
+import { startHistoryMaintenance } from './server/history-maintenance.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,9 @@ export function createServer(env = process.env, { fetchImpl, workspaceStore } = 
 if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT 必须为 1–65535 的整数');
-  const server = createServer();
+  const store = createFileWorkspaceStore(process.env.DATA_DIR || path.join(root, 'data'));
+  const server = createServer(process.env, { workspaceStore: store });
+  server.once('listening', () => startHistoryMaintenance(store));
   server.on('error', cause => {
     console.error(cause.code === 'EADDRINUSE' ? `端口 ${port} 已被占用，请修改 .env 中的 PORT。` : '服务启动失败：' + cause.message);
     process.exitCode = 1;

@@ -1,3 +1,4 @@
+import {createApi} from '../server/api.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -118,10 +119,11 @@ test('six recent presets are available without fabricated history; pinning does 
   assert.equal(M.presets(station,hidden).length,5);
   assert.ok(M.presets(station,hidden).every(r=>r.topic!=='temperature'));
 });
-test('welcome questions and skills remain independent of personalized memory',()=>{
+test('welcome questions and skills remain independent of personalized memory',async()=>{
   const u=ui(),monitor=fs.readFileSync(new URL('../public/js/monitor.js',import.meta.url),'utf8');
-  vm.runInContext(monitor.slice(monitor.indexOf('const sugs ='),monitor.indexOf('const lvIcon'))+monitor.slice(monitor.indexOf('let sugIdx = 0;'),monitor.indexOf('/* ---------- 小源对话 ---------- */')),u.c);
-  const home=u.nodes['xy-sugs'];u.c.renderSugs();
+  vm.runInContext(monitor.slice(monitor.indexOf('let sugs ='),monitor.indexOf('const lvIcon'))+monitor.slice(monitor.indexOf('let sugIdx = 0;'),monitor.indexOf('/* ---------- 小源对话 ---------- */')),u.c);
+  const {welcomeQuestions}=await (await createApi()(new Request('https://solar.test/api/config'))).json();
+  const home=u.nodes['xy-sugs'];u.c.applyWelcomeQuestions(welcomeQuestions);
   const questions=()=>home.querySelectorAll('button').map(b=>b.children[1].children[1].textContent);
   const first=questions();assert.equal(first.length,4);assert.ok(first.includes('我名下有哪些电站？'));
   u.c.OwnerMemory.render();u.c.OwnerMemory.refresh();u.c.OwnerMemory.newSession();assert.deepEqual(questions(),first);

@@ -8,6 +8,23 @@ import { intentEventFor,applySeasonalShade } from './seasonal-shade.mjs';
 import { savedTargetSoc,projectTargetSoc } from './target-soc.mjs';
 import { handleAfterSales } from './after-sales.mjs';
 // Shared workspace API. Store implementations provide atomic read/update operations.
+function dailyPvTrend(history, plantId) {
+  const days = new Map();
+  for (const dataset of history?.datasets || []) {
+    if (dataset.plantId !== plantId) continue;
+    for (const {date, minutes, pvKwAvg} of dataset.hourly || []) {
+      const utc = Date.parse(date + 'T00:00:00Z');
+      if (!Number.isFinite(utc) || !Number.isFinite(minutes) || minutes <= 0 || !Number.isFinite(pvKwAvg)) continue;
+      const day = days.get(utc) || { minutes: 0, kwMinutes: 0 };
+      day.minutes += minutes;
+      day.kwMinutes += minutes * pvKwAvg;
+      days.set(utc, day);
+    }
+  }
+  const ordered = [...days].sort(([a], [b]) => a - b);
+  const start = ordered.length ? ordered.at(-1)[0] - 89 * 86400000 : null;
+  return { start, unit: 'kW', points: ordered.filter(([utc]) => utc >= start).map(([utc, day]) => [utc, day.kwMinutes / day.minutes]) };
+}
 export function createWorkspaceApi(store, { now = Date.now } = {}) {
   const managerSessions = createManagerSessions(store, now);
   let cachedHistory = null, historyReadAt = -Infinity;
@@ -89,6 +106,8 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
         const history = await store.read('history');
         return json({ generatedAt: history?.generatedAt || null, window: history?.window || null, datasets: (history?.datasets || []).map(d => ({ plantId: d.plantId, plantName: d.plantName, month: d.month, totals: d.totals, daily: d.daily, days: d.daily.length, hours: d.hourly.length, stepMinutes: d.stepMinutes, completeMonth: d.completeMonth, simulation: true })) });
       }
+      const trend = /^\/api\/workspace\/history\/([^/]+)\/pv-trend$/.exec(path);
+      if (trend && method === 'GET') return json(dailyPvTrend(await store.read('history'), decodeURIComponent(trend[1])));
       const historyMatch = /^\/api\/workspace\/history\/([\w-]+)\/(\d{4}-\d{2})(\.csv)?$/.exec(path);
       if (historyMatch && method === 'GET') {
         const d = (await store.read('history'))?.datasets.find(d => d.plantId === historyMatch[1] && d.month === historyMatch[2]);
@@ -160,6 +179,7 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
         if (!manager) throw fail(401, '需要管理口令');
         const input = await readBody(request);
         if (!input.snapshot || input.snapshot.v !== 3 || !Array.isArray(input.snapshot.plants) || input.snapshot.plants.length > 100 || !input.snapshot.time || !input.snapshot.agg) throw fail(400, '电站快照无效');
+        if(Number(input.snapshot.time.speed)>1) throw fail(409,'管理面已切换到实时模式，请刷新管理页');
         const snapshot = enrichEnergySnapshot({ ...input.snapshot, ts: now(), source: 'server' }, await historyData());
         await store.update('workspace', current => { const document = current || fresh(); lease(document, input.owner); document.lease.expiresAt = now() + 20000; document.snapshot=projectTargetSoc(document,applyInverterDrill(document,snapshot,now())); evaluateReminders(document, document.snapshot, now()); return document; });
         return json({ updatedAt: snapshot.ts });
@@ -167,6 +187,7 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
       if (path === '/api/workspace/commands' && method === 'POST') {
         if (!control) throw fail(401, '需要 APP 控制口令');
         const input = await readBody(request, 16000);
+        if(input.type==='speed' && Number(input.value)!==1)throw fail(400,'日常仿真固定为实时 1×，请在管理面触发特殊演练');
         if (!input || !['soc', 'start', 'speed', 'config', 'power', 'delete','strategy','target-soc'].includes(input.type) || typeof input.id !== 'string' || !/^[\w-]{1,100}$/.test(input.id)) throw fail(400, '控制指令无效');
         if(input.type==='target-soc'&&(typeof input.plantId!=='string'||!Number.isInteger(input.target)||input.target<0||input.target>100||!['stop','charge','discharge'].includes(input.direction)))throw fail(400,'目标SOC或充放电方式无效');
         if(input.type==='strategy'){

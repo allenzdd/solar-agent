@@ -1,0 +1,33 @@
+{
+  "welcome": {
+    "cards": 4,
+    "thirdGroupCheck": {
+      "icon": "revenue",
+      "title": "历史收益",
+      "caption": "上个月各电站的收益是多少？",
+      "query": "上个月各电站的收益是多少？"
+    },
+    "plants": 3
+  },
+  "moreOn": true,
+  "designSheet": "design",
+  "designAsk": {
+    "messages": 2,
+    "firstQ": "帮我做简易设计：屋顶可用面积 2000 平方米，年用电量 1200000 kWh，地区 江苏苏州。请给出光伏与储能定容建"
+  },
+  "guess": {
+    "sheet": "guess",
+    "count": 6
+  },
+  "skillSheet": "skills",
+  "customSkills": 1,
+  "chatError": false,
+  "parts": [
+    "text",
+    "table",
+    "text"
+  ],
+  "tableNowrap": true,
+  "textSample": "**建议规模：光伏 1,000 kWp + 储能 400 kW / 800 kWh**，按苏州可比模型推算，年发电量约 **102 万 kWh**（占用电量 85%），年收益约 **¥63 万**。以下为功率与电量的仿真估算，非现场实测，也",
+  "strategySheet": "strategy"
+}

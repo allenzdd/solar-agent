@@ -14,7 +14,7 @@ function setModelLabel() {
 async function initializeAI() {
   setNote('connecting');
   try { for (const key of ['xy_ds_key', 'xy_ds_model', 'xy_source']) localStorage.removeItem(key); } catch {}
-  try { modelConfig = await SolarApi.config(); setNote(modelConfig.configured ? 'online' : 'offline'); } catch { setNote('offline'); }
+  try { modelConfig = await SolarApi.config(); applyWelcomeQuestions(modelConfig.welcomeQuestions); setNote(modelConfig.configured ? 'online' : 'offline'); } catch { setNote('offline'); }
   setModelLabel();
 }
 function openSetPage() { document.getElementById('page-settings')?.classList.add('open'); setModelLabel(); }
@@ -43,7 +43,7 @@ async function askModel(question, images) {
   abortCtl = controller; setGenerating(true);
   let text = '', dataSource = '';
   try {
-    text = await SolarApi.chat({ messages: buildMessages(question, images), signal: controller.signal, onSource(value){dataSource=value;}, onAgentEvent(event){if(convoId!==conversation)return;const note=document.getElementById('xy-note');if(note)note.textContent=event.type==='tool_start'?'正在查询电站数据…':event.type==='completed'?'电站数据分析完成':'正在分析 · 第 '+event.step+' 步';}, onDelta(value) { text = value; if (convoId === conversation) setBubbleText(row, value); } });
+    text = await SolarApi.chat({ messages: buildMessages(question, images), selectedPlantId: stations.find(station => xyScope !== 'all' && station.name === xyScope)?.pid, signal: controller.signal, onSource(value){dataSource=value;}, onAgentEvent(event){if(convoId!==conversation)return;const note=document.getElementById('xy-note');if(note)note.textContent=event.type==='tool_start'?'正在查询电站数据…':event.type==='completed'?'电站数据分析完成':'正在分析 · 第 '+event.step+' 步';}, onDelta(value) { text = value; if (convoId === conversation) setBubbleText(row, value); } });
     if (convoId !== conversation) return;
     if(dataSource==='server-query'){const source=document.createElement('small');source.className='xy-query-source';source.textContent='已查询服务器保存的电站数据';row.querySelector('.bubble').append(source);}
     if (!text) setBubbleText(row, '（模型未返回内容，请重试）');

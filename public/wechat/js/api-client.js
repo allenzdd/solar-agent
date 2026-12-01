@@ -7,10 +7,10 @@
     const error = new Error(payload.error?.message || '服务调用失败，请稍后重试'); error.status = response.status; throw error;
   }
   async function config() { return (await checked(await fetch('/api/config', { cache: 'no-store' }))).json(); }
-  async function chat({ messages, signal, onDelta, stream = true, maxTokens, onSource, onAgentEvent }) {
+  async function chat({ messages, selectedPlantId, signal, onDelta, stream = true, maxTokens, onSource, onAgentEvent }) {
     const response = await checked(await fetch('/api/workspace/chat', {
       credentials:'same-origin',
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, stream, ...(maxTokens ? { max_tokens: maxTokens } : {}) }), signal,
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, selectedPlantId, stream, ...(maxTokens ? { max_tokens: maxTokens } : {}) }), signal,
     }));
     if(onSource) onSource(response.headers.get('X-Solar-Data-Source'));
     if (!stream) return response.json();

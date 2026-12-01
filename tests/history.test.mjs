@@ -1,4 +1,5 @@
 import test from 'node:test';
+
 import assert from 'node:assert/strict';
 import { simulateHistory, rollingWindow } from '../scripts/simulate-history.mjs';
 import { createWorkspaceApi } from '../server/workspace.mjs';
@@ -38,4 +39,23 @@ test('rolling history includes every one of 90 consecutive local days through to
   const last = result.datasets.at(-1); assert.equal(last.daily.at(-1).complete, false);
   assert.equal(last.endUtc, range.end); assert.equal(last.hourly.at(-1).hour, 21); assert.equal(last.hourly.at(-1).minutes, 15);
   assert.ok(last.daily.at(-1).totals.dayPv > 0);
+});
+
+test('PV chart returns the last 90 calendar days of recorded power weighted by sampled minutes', async () => {
+  const history = { datasets: [
+    { plantId: 'A', hourly: [
+      { date: '2026-01-01', minutes: 60, pvKwAvg: 80 },
+      { date: '2026-04-01', minutes: 15, pvKwAvg: 100 },
+      { date: '2026-04-01', minutes: 45, pvKwAvg: 0 },
+      { date: '2026-04-02', minutes: 0, pvKwAvg: 500 }
+    ] },
+    { plantId: 'A', hourly: [{ date: '2026-04-03', minutes: 10, pvKwAvg: 0 }] },
+    { plantId: 'B', hourly: [{ date: '2026-04-03', minutes: 10, pvKwAvg: 30 }] }
+  ] };
+  const api = createWorkspaceApi({ read: async key => key === 'history' ? history : null });
+  const response = await api(new Request('https://solar.test/api/workspace/history/A/pv-trend'), {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { start: Date.parse('2026-01-04'), unit: 'kW', points: [
+    [Date.parse('2026-04-01'), 25], [Date.parse('2026-04-03'), 0]
+  ] });
 });

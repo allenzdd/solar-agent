@@ -13,7 +13,19 @@ const serviceStages=[['requested','待申请'],['preparing','备货中'],['await
 function serviceKey(value){if(typeof value!=='string'||!value.trim()||value.trim().length>64||!/^[A-Za-z0-9-]+$/.test(value.trim()))throw Object.assign(new Error('请输入有效的 SN、服务单号或 RMA 单号（字母、数字或短横线，最多64位）'),{status:400});return value.trim().toUpperCase();}
 export function lookupAfterSales(kind,value,now=Date.now()){
  const result={source:{...serviceSource},queriedAt:new Date(now).toISOString()};
- if(kind==='examples')return {...result,devices:devices.map(({sn,model,endDate})=>({sn,model,endDate})),orders:orders.map(({id,serviceId,sn,stage})=>({id,serviceId,sn,stage}))};
+ if(kind==='examples'){
+  const stageLabels = new Map(serviceStages);
+  const warranty = devices.map(({sn,model}) => ({
+   value:sn, label:model+' · '+lookupAfterSales('warranty',sn,now).device.statusLabel+'\n'+sn
+  }));
+  const counts = new Map();
+  for (const order of orders) counts.set(order.sn, (counts.get(order.sn) || 0) + 1);
+  const logistics = [
+   ...Array.from(counts, ([sn,count]) => ({value:sn,label:'按SN查询 · '+count+'条备件单'})),
+   ...orders.map(order => ({value:order.serviceId,label:stageLabels.get(order.stage)+' · '+order.serviceId}))
+  ];
+  return {...result,examples:{warranty,logistics},devices:devices.map(({sn,model,endDate})=>({sn,model,endDate})),orders:orders.map(({id,serviceId,sn,stage})=>({id,serviceId,sn,stage}))};
+ }
  const key=serviceKey(value);
  if(kind==='warranty'){
   const d=devices.find(d=>d.sn===key);if(!d)return {...result,found:false,query:key,device:null,message:'未查询到该 SN 的质保记录。请核对铭牌或联系人工客服；不能据此判断设备已过保。'};

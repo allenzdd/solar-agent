@@ -32,8 +32,9 @@ test('chat selects server read tools then answers using retrieved history, not b
   if(calls.length===1)return Response.json({choices:[{message:{role:'assistant',content:null,tool_calls:[{id:'query-1',type:'function',function:{name:'query_workspace',arguments:JSON.stringify({queries:[{scope:'history',plantIds:['P3'],month:'2026-10',resolution:'summary'}]})}}]}}]});
   return Response.json({choices:[{message:{role:'assistant',content:'300 kWh'},finish_reason:'stop'}]});
  }});
- const request=new Request('http://solar.test/api/workspace/chat',{method:'POST',body:JSON.stringify({messages:[{role:'system',content:'浏览器示意数据999999；'+secret},{role:'user',content:'济宁10月发电多少？'}],stream:false})});
+ const request=new Request('http://solar.test/api/workspace/chat',{method:'POST',body:JSON.stringify({selectedPlantId:'P3',messages:[{role:'system',content:'浏览器示意数据999999；'+secret},{role:'user',content:'济宁10月发电多少？'}],stream:false})});
  const response=await api(request,{DEEPSEEK_API_KEY:'provider-secret'},{workspaceStore:store});
+ assert.match(calls[0].messages[0].content,/默认电站 ID："P3"/);
  assert.equal(response.headers.get('X-Solar-Data-Source'),'server-query');assert.equal(calls.length,2);assert.doesNotMatch(JSON.stringify(calls),/999999|must-never-appear/);
  const tool=JSON.parse(calls[1].messages.find(m=>m.role==='tool').content);assert.equal(tool.results[0].data.byPlant[0].totals.dayPv,300);
  assert.equal((await response.json()).choices[0].message.content,'300 kWh');

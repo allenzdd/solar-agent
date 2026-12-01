@@ -31,7 +31,7 @@
   }
   function restoreRuntime(snapshot) {
     if (!snapshot?.plants || !snapshot.time) return;
-    SIMTIME.utc = snapshot.time.utc; SIMTIME.speed = snapshot.time.speed; SIMTIME.running = snapshot.time.running; SIMTIME.anchored = true;
+    SIMTIME.utc = snapshot.time.utc; SIMTIME.speed = 1; SIMTIME.running = snapshot.time.running; SIMTIME.anchored = snapshot.time.anchored === true;
     const fields = ['invTemp','soc','batTemp','dayPv','dayLoad','dayImp','dayExp','dayChg','dayDis','dayRev','daySelf','totalBase','pv','load','bat','grid','demand','shed','curtail'];
     PLANTS.forEach(plant => {
       const saved = snapshot.plants.find(p => p.id === plant.id); if (!saved) return;
@@ -91,7 +91,9 @@
       document.getElementById('manager-viewer').hidden = !viewer;
       if (viewer) { showViewer(snapshot); return; }
       if (initialized) { location.reload(); return; }
-      if (!initialized) { simInit(snapshot); initialized = true; restoreRuntime(snapshot); }
+      if (!initialized) { const recent = snapshot?.time?.speed === 1 && (snapshot.time.anchored || Math.abs(Date.now() - snapshot.time.utc) < 300000);
+        const resume = recent ? snapshot : null;
+        simInit(resume); initialized = true; restoreRuntime(resume); }
       ready = true;
       savePlantCfg(); simRender();
       status('已连接共享服务，APP 可在其他设备查看');

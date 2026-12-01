@@ -18,11 +18,11 @@
 .dp-modal{position:absolute;inset:0;background:#08162766;display:flex;align-items:center;padding:16px;z-index:270}
 .dp-diagnosis{background:var(--panel);padding:18px;border-radius:19px;width:100%;box-sizing:border-box;font-size:13px;line-height:1.65;max-height:95%;overflow:auto}
 .dp-diagnosis header{display:flex;align-items:center;justify-content:space-between}.dp-diagnosis header button{border:0}
-.dp-warning{color:#c46a19;font-weight:500}.dp-recommend{display:block;font-size:17px;font-weight:500;color:var(--accent-text);margin:9px 0}
+.dp-warning{color:var(--amber);font-weight:500}.dp-recommend{display:block;font-size:17px;font-weight:500;color:var(--accent-text);margin:9px 0}
 .dp-description{display:flex;flex-direction:column;gap:5px}
 .dp-range{display:block;font-size:10px;font-weight:400;color:var(--text-secondary)}
-.dp-range-warning{color:#bd651b}
-.dp-field input[aria-invalid=true]{border-color:#d27b31;background:color-mix(in srgb,#d27b31 7%,var(--page))}
+.dp-range-warning{color:var(--amber)}
+.dp-field input[aria-invalid=true]{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 7%,var(--page))}
 .dp-result-heading{display:flex;flex-direction:column;gap:4px}
 .dp-check-status{font-size:10px;color:var(--text-secondary);font-weight:400}
 .dp-result{font-size:13px;line-height:1.7}

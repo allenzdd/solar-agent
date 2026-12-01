@@ -1,0 +1,5 @@
+tools/node_modules/
+tools/out/
+tools/raw/
+debug.log
+project.private.config.json

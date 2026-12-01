@@ -35,7 +35,14 @@ test('小程序从固定用户端入口加载，网络错误后可重新连接',
   const serve = createStaticHandler(fileURLToPath(new URL('../public', import.meta.url)));
   const response = await serve(new Request(url));
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /id="page-home"/);
+  const html = await response.text();
+  assert.match(html, /id="page-home"/);
+  const scripts = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)];
+  assert.ok(scripts.length > 0);
+  for (const [, src] of scripts) {
+    assert.ok(src.startsWith('/wechat/'), src);
+    assert.equal((await serve(new Request(new URL(src, url)))).status, 200, src);
+  }
   assert.match(await read(page + '.wxml'), /binderror="onLoadError"/);
   controller.onLoadError({ detail: { errMsg: 'load failed' } });
   assert.ok(controller.data.detail.includes('load failed'));

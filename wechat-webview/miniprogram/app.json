@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/monitor/index"],
+  "window": {
+    "navigationBarTitleText": "光储电站",
+    "navigationBarBackgroundColor": "#202f45",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#202f45"
+  },
+  "sitemapLocation": "sitemap.json"
+}

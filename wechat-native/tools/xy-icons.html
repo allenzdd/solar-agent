@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;background:transparent}
+.ic{width:76px;height:76px;display:inline-block}
+.ic svg{width:76px;height:76px;display:block}
+</style></head><body>
+<div id="root"></div>
+<script>
+const ICONS = {
+  overview: ['#91b5ff', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
+  solar: ['#ffb760', 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19'],
+  revenue: ['#5de1b7', 'M3 7h16a2 2 0 0 1 2 2v10H5a2 2 0 0 1-2-2V7zm0 0 13-4v4m5 4h-5v4h5'],
+  alarm: ['#ffb760', 'M12 3 2 20h20L12 3zm0 6v5m0 2.5v.5'],
+  power: ['#bca5ff', 'M2 13h5l3-8 4 14 3-8h5'],
+  chart: ['#91b5ff', 'M4 4v16h17M8 15v-4m5 4V7m5 8V4'],
+  battery: ['#bca5ff', 'M3 6h16v12H3z M22 10v4m-11-6-3 5h5l-2 3'],
+  report: ['#91b5ff', 'M5 3h10l4 4v14H5z M14 3v5h5M8 12h8m-8 4h6'],
+  design: ['#91b5ff', 'M3 20 20 3v17H3zm8-4h5v-5'],
+  health: ['#5de1b7', 'M12 2 4 5v6c0 5 4 8 8 11 4-3 8-6 8-11V5z M8 12l3 3 5-6']
+};
+document.getElementById('root').innerHTML = Object.entries(ICONS).map(([name, [color, path]]) =>
+  `<div class="ic" id="ic-${name}"><svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg></div>`
+).join('');
+</script></body></html>

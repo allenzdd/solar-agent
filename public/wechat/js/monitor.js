@@ -32,26 +32,7 @@ const alarms = [];              /* 运行时：仿真台推送 + 预置 */
 const BASE_DEVICES = [];
 /* 运行时数组：仿真设备（每站 4 台）+ 预置设备 */
 const devices = [];
-const sugs = [
-  [
-    ['overview', '电站总览', '我名下有哪些电站？'],
-    ['solar', '今日发电', '今天一共发了多少电？'],
-    ['revenue', '今日收益', '今天各电站的收益怎么样？'],
-    ['alarm', '设备告警', '当前有哪些设备告警？'],
-  ],
-  [
-    ['power', '实时功率', '看看现在的功率曲线'],
-    ['chart', '历史发电', '过去7天各电站的发电量是多少？'],
-    ['chart', '电站对比', '哪个电站今天发电最多？'],
-    ['battery', '储能电量', '各电站当前的储能 SOC 是多少？'],
-  ],
-  [
-    ['revenue', '历史收益', '苏州仿真电站上个月收益多少？'],
-    ['overview', '电站状态', '哪些电站在线？'],
-    ['power', '功率趋势', '看一下光伏和负载的实时功率曲线'],
-    ['report', '设备清单', '苏州仿真电站有哪些设备？'],
-  ],
-];
+let sugs = [];
 const welcomeSkills = [
   ['design', '简易设计', '按屋顶面积和年用电量生成定容报告'],
   ['battery', '策略优化', '选择电站和充放电目标'],
@@ -503,28 +484,11 @@ function pdPvLineData(p){
   const months = datasets.filter(record => record.plantId === p?.id);
   if (!months.length) return '<p class="pd-sankey-empty">正在读取历史仿真数据，暂无可显示的记录。</p>';
   let cached = pdPvHistory.get(p.id);
-  if (cached?.version !== history.generatedAt) {
+  if (!cached || cached.version !== history.generatedAt) {
     cached = { version:history.generatedAt, points:null };
     pdPvHistory.set(p.id, cached);
-    Promise.all(months.map(record => WorkspaceClient.request('history/' +
-      encodeURIComponent(record.plantId) + '/' + record.month, {signal:AbortSignal.timeout(10000)})))
-      .then(records => {
-        const days = new Map();
-        for (const {hourly} of records) {
-          for (const hour of hourly) {
-            if (!Number.isFinite(hour.pvKwAvg) || !Number.isFinite(hour.minutes) || hour.minutes <= 0) continue;
-            const utc = Date.parse(hour.date + 'T00:00:00Z');
-            if (!Number.isFinite(utc)) continue;
-            const day = days.get(utc) || {kwMinutes:0, minutes:0};
-            day.kwMinutes += hour.pvKwAvg * hour.minutes;
-            day.minutes += hour.minutes;
-            days.set(utc, day);
-          }
-        }
-        const ordered = [...days].sort(([a], [b]) => a - b);
-        const cutoff = ordered.at(-1)?.[0] - 89 * 86400000;
-        cached.points = ordered.filter(([utc]) => utc >= cutoff).map(([utc, day]) => [utc, day.kwMinutes / day.minutes]);
-      })
+    WorkspaceClient.request('history/' + encodeURIComponent(p.id) + '/pv-trend', {signal:AbortSignal.timeout(10000)})
+      .then(result => { cached.points = result.points; cached.start = result.start; })
       .catch(() => { cached.error = true; })
       .finally(refreshPlantDetail);
   }
@@ -533,7 +497,7 @@ function pdPvLineData(p){
   const points = cached.points;
   if (points.length < 2) return '<p class="pd-sankey-empty">历史采样不足，暂无法绘制折线。</p>';
 
-  const end = points.at(-1)[0], start = end - 89 * 86400000;
+  const end = points.at(-1)[0], start = cached.start;
   const peak = Math.max(1, ...points.map(([,pv]) => pv));
   const step = 10 ** Math.floor(Math.log10(peak));
   const max = Math.ceil(peak / step) * step;
@@ -544,7 +508,7 @@ function pdPvLineData(p){
     '<text class="pd-sankey-value" x="32" y="' + (y(value) + 3) + '" text-anchor="end">' + value + '</text>'
   ).join('');
   const date = utc => new Date(utc).toISOString().slice(0,10);
-  const labels = [start, start + 30 * 86400000, start + 60 * 86400000, end].map((utc, index) =>
+  const labels = [start, start + Math.round((end-start)/3), start + Math.round(2*(end-start)/3), end].map((utc, index) =>
     '<text class="pd-sankey-value" x="' + x(utc) + '" y="129" text-anchor="' + ['start','middle','middle','end'][index] + '">' + date(utc).slice(5) + '</text>'
   ).join('');
   const line = points.map(([utc,pv], index) => {
@@ -1154,13 +1118,22 @@ document.addEventListener('click', e => {
 });
 let sugIdx = 0;
 let welcomeSection = 'questions';
+function applyWelcomeQuestions(groups){
+  if (!Array.isArray(groups)) return;
+  sugs = groups.filter(Array.isArray).map(group => group
+    .filter(item => typeof item?.title === 'string' && typeof item.question === 'string' && item.question.trim())
+    .map(item => [Object.hasOwn(welcomeIcons, item.icon) ? item.icon : 'chart', item.title, item.question]))
+    .filter(group => group.length);
+  sugIdx = 0;
+  renderSugs();
+}
 function renderSugs(){
   const questions = welcomeSection === 'questions';
   document.getElementById('xy-questions-tab').setAttribute('aria-pressed', String(questions));
   document.getElementById('xy-skills-tab').setAttribute('aria-pressed', String(!questions));
-  document.getElementById('xy-refresh').hidden = !questions;
+  document.getElementById('xy-refresh').hidden = !questions || sugs.length < 2;
 
-  const cards = questions ? sugs[sugIdx] : welcomeSkills;
+  const cards = questions ? (sugs[sugIdx] || []) : welcomeSkills;
   const buttons = cards.map(([icon, title, caption, query = caption]) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1189,6 +1162,7 @@ function selectWelcome(section){
   renderSugs();
 }
 function refreshSugs(){
+  if (!sugs.length) return;
   sugIdx = (sugIdx + 1) % sugs.length;
   renderSugs();
 }
@@ -1225,91 +1199,6 @@ function appendWelcomeShortcuts(heading){
 }
 
 /* ---------- 小源对话 ---------- */
-const AI_REPLIES = [
-  { k:['你能帮我','能做什么','会什么','功能','帮我做什么'], a:
-`我主要帮你处理这些事：
-• 电站：发电量、收益、PR、运行状态
-• 设备：在线状态、SN、版本、质保信息
-• 运维：告警定位、处理建议、工单进度
-• 参数：装机、容配比、储能、电价等都能在对话里直接改，说「参数」打开完整面板
-• 日常：报表解读、参数说明、操作指引
-
-直接问我就行，比如"查询昨日发电量"。` },
-  { k:['发电量','发电','昨日','昨天','度数'], a:
-`当前电站「123」的发电数据（演示值）：
-• 昨日发电量：0.00 度
-• 装机容量：0.000 kWp
-• 等效利用小时：0.00 h
-• 数据更新时间：2026/10/31 23:59
-
-该电站处于「断连」状态，采集器已 3 天未上报，发电量无法统计。建议先检查通信模块供电与 4G 信号，恢复连接后我再帮你拉取完整曲线。` },
-  { k:['更新','版本','新功能','最近更新'], a:
-`近期更新（v6.2.0）：
-1. 新增储能系统健康度自动检测
-2. 告警支持按紧急 / 重要 / 次要 / 提示四色分级
-3. 电站列表支持断连、故障快速筛选
-4. 小源支持自然语言查询发电与告警
-需要我展开某一项的具体用法吗？` },
-  { k:['告警','报警','异常','故障'], a:
-`当前共 18 条未处理告警：
-• 紧急 0 / 重要 15 / 次要 1 / 提示 2
-• 最新一条：设备网络连接异常（SA4H-NS2441362298，2026/10/19 10:39:23）
-
-从分布看，绝大多数是「重要」级别的通信类告警，集中在电站 123 的储能设备上。建议优先排查该站点的网关链路。` },
-  { k:['离线','断连','连不上','掉线'], a:
-`共 10 个电站处于断连，设备侧有 4 台离线：
-• ESS-liluxin_test_3 / ESS-thingjs liko_2 / ESS-thingjs liko_3
-• INV-invertertestjp
-
-排查顺序建议：① 采集器指示灯状态 → ② 现场网络（4G/WiFi/有线）→ ③ 设备 SN 是否被重复绑定 → ④ 重启采集器后等待 5 分钟自动重连。` },
-  { k:['储能','电池','健康','soc'], a:
-`储能系统概况：
-• 在线 ESS：3 台，当前均为离线
-• 电池健康检测：1 条超时告警（102326852971）
-• 版本一致性：存在版本不一致告警，建议统一升级到最新固件
-
-需要我把这 3 台 ESS 的版本明细列出来吗？` },
-  { k:['电站','站点','几个电站'], a:
-`账号 testComp8 下共 13 个电站：
-• 正常 3 个（容量费、无业主电站升级、演示电站-华东）
-• 断连 10 个
-• 故障 0 个
-
-其中只有「演示电站-华东」有有效装机（12.600 kWp），其余多为测试站点。要切到某个电站看明细吗？` },
-  { k:['收益','收入','电价','赚'], a:
-`收益估算（演示电站-华东，按 0.42 元/度）：
-• 昨日收益：约 16.18 元
-• 本月累计：约 486.5 元
-• 度电成本回收进度：12.4%
-
-测试电站装机为 0，暂无收益数据。` },
-  { k:['效率','pr','弃光','损耗'], a:
-`系统效率指标：
-• 系统 PR：81.6%（行业参考 80%–85%）
-• 逆变器加权效率：97.9%
-• 今日暂无弃光记录
-
-PR 低于 78% 时建议检查组件积灰与组串失配。` },
-  { k:['天气','辐照','日照'], a:
-`电站 123 所在地（西安雁塔区）今日：
-• 天气：多云转晴，气温 12–21℃
-• 峰值辐照：约 640 W/m²
-• 预计发电较晴天下降 8%–12%
-
-不过该站当前断连，实际数据无法回传。` }
-];
-const FALLBACK = [
-`我理解你想了解「{q}」。目前仿真环境里我能回答电站、设备、告警、储能、收益这几类问题，你可以换个说法，或者点首页的推荐问题试试。`,
-`这个方向我暂时没有对应数据。要不先看看这几项：昨日发电量、储能健康状态、当前告警分布？`,
-`收到。当前电站「123」处于断连状态，很多实时指标拿不到——我可以先帮你梳理离线设备的排查路径，需要吗？`
-];
-let fbIdx = 0;
-function replyFor(q){
-  const s = q.toLowerCase();
-  const hit = AI_REPLIES.find(r => r.k.some(k => s.includes(k.toLowerCase())));
-  if (hit) return hit.a;
-  return FALLBACK[fbIdx++ % FALLBACK.length].replace('{q}', q);
-}
 function addMsg(role, text, pending){
   const chat = document.getElementById('xy-chat');
   const el = document.createElement('div');
@@ -1464,108 +1353,6 @@ function updateScopeChip(){
 
 /* ---------- 小源：账号数据上下文 ---------- */
 let xyScope = 'all';                       /* 'all' 或电站名：小源提问范围 */
-const LV_NAME = { crit:'紧急', imp:'重要', minor:'次要', hint:'提示' };
-const TAB_NAME = { home:'首页', ops:'运维', dev:'设备', svc:'服务', me:'我的' };
-
-function fmtStation(s, i){
-  return (i + 1) + '. ' + s.name +
-    '｜' + (s.status === 'ok' ? '正常' : (s.status === 'fault' ? '故障' : '断连')) +
-    '｜' + s.type +
-    '｜装机 ' + s.cap + ' kWp' +
-    '｜当日发电 ' + s.day +
-    '｜累计发电 ' + (s.total || '未统计') +
-    '｜并网 ' + s.date +
-    '｜当地时间 ' + stationLocalText(s) +
-    '｜' + s.country +
-    '｜' + s.addr +
-    '｜配置 ' + ((s.cfg && s.cfg.length) ? s.cfg.join('/') : '无');
-}
-
-function dataContext(){
-  const okN = stations.filter(x => x.status === 'ok').length;
-  const offN = stations.filter(x => x.status === 'off').length;
-  const faultN = stations.filter(x => x.status === 'fault').length;
-  const capSum = stations.reduce((a, x) => a + (x.cap || 0), 0);
-  const c = { crit:0, imp:0, minor:0, hint:0 };
-  alarms.forEach(a => { if (c[a.lv] != null) c[a.lv]++; });
-
-  const L = [];
-  L.push('【账号】' + ACCOUNT.name + '（' + ACCOUNT.role + '，企业 ' + ACCOUNT.org + '，绑定手机 ' + ACCOUNT.phone + '）');
-  L.push('【资产概览】共 ' + stations.length + ' 个电站：正常 ' + okN + ' / 故障 ' + faultN + ' / 断连 ' + offN +
-         '；总装机 ' + capSum.toFixed(1) + ' kWp（约 ' + (capSum / 1000).toFixed(2) + ' MWp）');
-  L.push('【当前时间】（' + (SIMSTATE ? '仿真台实时时钟' : '本机时间') + '）北京时间 ' + localOf('Asia/Shanghai', nowUtc()).dateText + '（UTC+08:00）；' +
-         '各电站当地时间：' + stations.map(s => s.name + ' ' + stationLocalText(s)).join('；') +
-         '。凡涉及"几点 / 日期 / 今天哪天 / 时区 / 时差"的问题，一律以上面这组时间为准，不得使用你自身的日期或猜测。');
-  L.push('【电站清单】格式：序号.名称｜状态｜类型｜装机｜当日发电｜累计发电｜并网日期｜当地时间｜国家｜地址｜配置');
-  L.push(stations.map(fmtStation).join('\n'));
-  L.push('【告警】未处理 ' + alarms.length + ' 条：紧急 ' + c.crit + ' / 重要 ' + c.imp + ' / 次要 ' + c.minor + ' / 提示 ' + c.hint + '。明细（新→旧）：');
-  L.push(alarms.map((a, i) => (i + 1) + '. ' + a.title + '｜' + (LV_NAME[a.lv] || a.lv) + '｜设备 ' + a.dev + '｜电站 ' + a.st + '｜' + a.t).join('\n'));
-  L.push('【设备】共 ' + devices.length + ' 台：' +
-         devices.map(d => d.name + '（' + d.type + '，SN ' + d.sn + '，所属 ' + d.st + '，' + (d.status === 'ok' ? '在线' : '离线') + (d.sub ? '，含下挂设备' : '') + '）').join('；'));
-  L.push('【统计指标】当前功率 ' + STAT.power + '；当日发电量 ' + STAT.day + '；当日收益 ' + STAT.revenue +
-         '；累计发电量 ' + STAT.total + '；社会贡献：节约标准煤 ' + STAT.coal + '、CO₂减排 ' + STAT.co2 + '、等效植树 ' + STAT.trees +
-         '；数据更新 ' + STAT.updated);
-  L.push('【当日电站排名】' + RANKS.map((r, i) => (i + 1) + '. ' + r.name + ' ' + r.v + ' kWh/kWp').join('；'));
-  if (typeof PLANTS !== 'undefined' && PLANTS.length) {
-    L.push('【仿真电站·实时数据】共 ' + PLANTS.length + ' 座（各站按所在国家当地实时时间运行）：\n' +
-      PLANTS.map(p =>
-        '· ' + p.name + '（' + p.country + ' ' + p.city + '，当地时间 ' + (p.local ? p.local.dateText + ' ' + (p.local.tzLabel || '') : '') + '）：' +
-        (p.type === 'res' ? '户用' : '工商业') + '电站，商业模式「' + (p.mode === 'self' ? '全自发自用' : '自发自用余电上网') + '」，' +
-        '电价：上网 ' + p.tariff.sym + p.tariff.fit + ' / 买电 ' + p.tariff.sym + p.tariff.retail + ' 每 kWh（' + p.tariff.cur + '）；' +
-        '光伏装机 ' + p.cfg.pvKwp + ' kWp（逆变器 ' + p.invKw + ' kW，容配比 ' + p.ratio + '）/ 储能 ' + p.cfg.batKwh + ' kWh（' + p.batKw + ' kW × ' + p.batHours + ' h）/ 负载峰值 ' + p.cfg.loadPeak + ' kW；' +
-        '逆变器温度 ' + (Number.isFinite(p.invTemp) ? p.invTemp.toFixed(1) + ' ℃' : '暂无数据') + (p.inverterThermal?.mode === 'rising' ? '（渐升温演练，模拟数据）' : '（模拟数据）') + '；实时 光伏 ' + p.pv.toFixed(1) + ' kW、负载 ' + p.load.toFixed(1) + ' kW、储能' + (p.bat >= 0 ? '放电 ' : '充电 ') +
-        Math.abs(p.bat).toFixed(1) + ' kW（SOC ' + p.soc.toFixed(0) + '%）、电网' + (p.grid >= 0 ? '取电 ' : '上网 ') +
-        Math.abs(p.grid).toFixed(1) + ' kW；今日发电 ' + p.dayPv.toFixed(1) + ' kWh、用电 ' + p.dayLoad.toFixed(1) +
-        ' kWh、电网取电 ' + p.dayImp.toFixed(1) + ' kWh、上网 ' + p.dayExp.toFixed(1) + ' kWh、今日收益 ' + p.tariff.sym + (p.dayRev || 0).toFixed(2) +
-        '；储能 SOC 工作区间 ' + (p.socMin != null ? p.socMin : 10) + '%–' + (p.socMax != null ? p.socMax : 98) + '%' +
-        (p.start ? '；运行开始 ' + p.start.mo + ' 月 ' + p.start.dd + ' 日 ' + String(p.start.hh).padStart(2, '0') + ':00（当地时间）' : '') +
-        (p.loadFromFile ? '（负载使用上传的实测曲线）' : '') +
-        (p.gridOut ? '；并网点停电，正在离网运行' : '')
-      ).join('\n'));
-  }
-  if (globalThis.SolarHistory?.datasets?.length) {
-    L.push('【历史时段模型仿真】以下为按设备配置、模型天气和5分钟积分生成的历史回算，非真实历史电表或气象数据；按真实日历截至补跑截止时间，不受当前加速时钟影响。窗口首月和本月可能不覆盖整月，今天仅累计至截止时间，必须以每条的覆盖日期为准。功率单位kW，发电量单位kWh，不可混淆。');
-    for (const d of SolarHistory.datasets) L.push(`${d.plantName}｜${d.month}｜覆盖 ${d.daily?.[0]?.date || ''} 至 ${d.daily?.at(-1)?.date || ''}，${d.days}天${d.completeMonth ? '（整月）' : '（部分月份）'}｜发电量 ${d.totals.dayPv.toFixed(2)} kWh｜用电量 ${d.totals.dayLoad.toFixed(2)} kWh｜电网取电 ${d.totals.dayImp.toFixed(2)} kWh｜余电上网 ${d.totals.dayExp.toFixed(2)} kWh｜储能充电 ${d.totals.dayChg.toFixed(2)} kWh / 放电 ${d.totals.dayDis.toFixed(2)} kWh｜收益 ${d.totals.dayRev.toFixed(2)}（当地货币）。`);
-  }
-  return L.join('\n');
-}
-
-/* 当前 App 页面 / 筛选状态：让"这些电站"这类指代有落点 */
-function viewContext(){
-  const parts = [];
-  let tab = TAB_NAME[curTab] || '首页';
-  if (curTab === 'home') {
-    const st = document.getElementById('home-stat');
-    tab += (st && st.style.display !== 'none') ? '（统计视图）' : '（电站列表）';
-  }
-  parts.push('当前页：' + tab);
-
-  const cond = [];
-  if (stFilter === 'ok') cond.push('状态=仅正常');
-  else if (stFilter === 'off') cond.push('状态=仅断连');
-  else if (stFilter === 'fault') cond.push('状态=仅故障');
-  if (chosen.size) cond.push('已选电站=' + Array.from(chosen).join('/'));
-  const si = document.getElementById('st-search');
-  if (si && si.value.trim()) cond.push('搜索词=' + si.value.trim());
-  const F = filterState;
-  if (F.type !== 'all') cond.push('类型=' + F.type);
-  if (F.cap !== 'all') cond.push('容量区间=' + F.cap + ' kWp');
-  if (F.cfg !== 'all') cond.push('配置=' + F.cfg);
-  if (F.d1 || F.d2) cond.push('并网时间=' + (F.d1 || '不限') + '~' + (F.d2 || '不限'));
-  if (F.country) cond.push('国家地区=' + F.country);
-  parts.push('当前筛选：' + (cond.length ? cond.join('；') : '无（显示全部）'));
-
-  const vis = visibleStations().map(o => o.s.name);
-  parts.push('列表当前可见 ' + vis.length + ' 个电站：' + (vis.length ? vis.join('/') : '无'));
-  if (curTab === 'ops') {
-    const oi = document.getElementById('op-search');
-    if (oi && oi.value.trim()) parts.push('运维页搜索词=' + oi.value.trim());
-  }
-  parts.push('小源提问范围：' + (xyScope === 'all' ? '全部电站' : xyScope));
-  return parts.join('\n');
-}
-
-/* 问题里命中的电站（用于精准投喂完整字段） */
 function matchStations(q){
   const text = String(q || '').toLowerCase();
   const hits = [];
@@ -1587,37 +1374,6 @@ function matchStations(q){
   return hits.slice(0, 4);
 }
 
-const ANSWER_RULES = [
-  '回答要求：',
-  '1. 可回答本账号的任何数据查询：电站清单与明细、装机容量、发电量、收益、告警、设备、排名、社会贡献，以及 App 各页面功能怎么用；无关话题一句话礼貌拉回光储场景。',
-  '2. 所有数字必须来自上面的数据，不得推测或编造。数据里没给合计的（例如各电站当日发电量清单），就说明"未提供合计"，不要自己加总。',
-  '3. 用户说「这些电站」「当前列表」「我筛选出来的」时，以【App 当前状态】里"列表当前可见"的电站为准；只问某电站时优先用【用户问题指向的电站】的字段。',
-  '4. 列清单要列全，不要用"等"省略；数量多时可用「、」分隔成一行。',
-  '5. 提到电站时用「」包住并带上状态，例如「容量费」（正常）。',
-  '6. 首句直接回答问题，可加粗最关键的数值及单位。简单问题用一小段；需要说明多项时用 Markdown 列表或表格，避免重复结论。',
-  '7. 不编造设备型号、告警编号、补贴政策或收益承诺。',
-  '8. 时间、日期、时区类问题必须用【当前时间】与电站字段里的「当地时间」，并按该站所在国家标注时区（如 UTC+08:00）；用户问与北京时间差多少，就按时区偏移算差值。严禁使用你自身的系统日期、训练数据里的日期或任何猜测。',
-  '9. 用户想调整储能 SOC 区间时，直接告诉他可以在对话里的「储能 SOC 工作区间」标签框中拖动保存，并复述当前区间；不要声称自己无法修改。'
-].join('\n');
-
-function buildSystem(q){
-  const seg = [];
-  seg.push('你是「华为小源」，FusionSolar 光储监控 App 内的智能助手，服务对象是当前账号的电站业主与运维人员。');
-  seg.push('以下是当前登录账号的实时数据，是你回答的唯一事实依据：\n' + dataContext());
-  seg.push('【App 当前状态】\n' + viewContext());
-
-  const hit = matchStations(q);
-  if (hit.length) {
-    seg.push('【用户问题指向的电站·完整字段】\n' + hit.map(st => '· ' + fmtStation(st, stations.indexOf(st))).join('\n'));
-  } else if (xyScope !== 'all') {
-    const t = stations.find(x => x.name === xyScope);
-    if (t) seg.push('【本次提问范围】用户已把小源的范围限定在「' + t.name + '」，问题未指名其他电站时优先针对它：\n· ' + fmtStation(t, stations.indexOf(t)));
-  }
-  seg.push(answerRules(curLang));
-  return seg.join('\n\n');
-}
-
-/* ---------- 语言：用户用什么语言问，就用什么语言答 ---------- */
 const LANG_NAME = {
   zh: { zh: '简体中文', code: 'zh-CN' },
   en: { zh: 'English（英语）', code: 'en-US' },
@@ -1648,15 +1404,6 @@ function detectLang(t){
 let curLang = 'zh';
 /* 小工具：确定性文案的中英文切换（其他语言统一用英文兜底） */
 function T(zh, en){ return curLang === 'zh' ? zh : en; }
-function langLabel(l){ return (LANG_NAME[l] || LANG_NAME.zh).zh; }
-
-function answerRules(lang){
-  const arr = ANSWER_RULES.split('\n');
-  arr.push('10. 【强制】用户本次提问使用的语言是' + langLabel(lang) +
-    '，你的回答必须完整使用该语言，不得翻译成其他语言；电站名称、设备型号、数字与单位保持原样。');
-  return arr.join('\n');
-}
-
 function buildMessages(q, imgs){
   const hist = convo.history.slice(-8).map(m => ({ role: m.role, content: m.content }));
   let content = q;
@@ -1664,21 +1411,7 @@ function buildMessages(q, imgs){
     content = [{ type: 'text', text: q || '请看看这张图片。' }]
       .concat(imgs.map(u => ({ type: 'image_url', image_url: { url: u } })));
   }
-  /* 图片问答使用紧凑上下文，减少无关信息和输入开销。 */
-  const sys = (imgs && imgs.length) ? buildSystemCompact(q) : buildSystem(q);
-  return [{ role: 'system', content: sys }, ...hist, { role: 'user', content: content }];
-}
-
-/* 紧凑版系统提示：只保留账号摘要 + 电站清单（简）+ 状态 + 回答规则，控制在 1500 字符内 */
-function buildSystemCompact(q){
-  const seg = [];
-  seg.push('你是「华为小源」，FusionSolar 光储监控 App 内的智能助手，服务对象是当前账号的电站业主与运维人员。用户随消息附带了图片，请直接看图并回答。');
-  const dc = dataContext().split('\n');
-  seg.push('【账号实时数据摘要】\n' + dc.slice(0, 3).join('\n'));
-  seg.push('【电站清单（简）】' + stations.map(s => s.name + '(' + (s.status === 'ok' ? '正常' : s.status === 'fault' ? '故障' : '断连') + ')').join('、'));
-  seg.push('【App 当前状态】\n' + viewContext());
-  seg.push(answerRules(curLang));
-  return seg.join('\n\n');
+  return [...hist, { role: 'user', content }];
 }
 
 function setGenerating(on){

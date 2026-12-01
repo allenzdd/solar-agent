@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent}#ball{width:400px;height:400px}#ball svg{width:400px;height:400px;display:block}</style></head>
+<body><div id="ball"></div>
+<script>
+function xyBallSVG(uid){
+  const i = function(n){ return n + '-' + uid; };
+  return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+    + '<defs>'
+    +   '<radialGradient id="' + i('core') + '" cx="38%" cy="30%" r="80%">'
+    +     '<stop offset="0%" stop-color="#93bdff"/><stop offset="34%" stop-color="#3b63e6"/>'
+    +     '<stop offset="68%" stop-color="#141f57"/><stop offset="100%" stop-color="#070b1e"/>'
+    +   '</radialGradient>'
+    +   '<linearGradient id="' + i('purple') + '" x1="0" y1="0" x2="1" y2="1">'
+    +     '<stop offset="0%" stop-color="#a878ff"/><stop offset="100%" stop-color="#5a2ed8"/>'
+    +   '</linearGradient>'
+    +   '<linearGradient id="' + i('teal') + '" x1="0" y1="0" x2="1" y2="1">'
+    +     '<stop offset="0%" stop-color="#46eed0"/><stop offset="100%" stop-color="#0b9e85"/>'
+    +   '</linearGradient>'
+    +   '<linearGradient id="' + i('orange') + '" x1="0" y1="0" x2="0" y2="1">'
+    +     '<stop offset="0%" stop-color="#ffc356"/><stop offset="100%" stop-color="#ef7d1c"/>'
+    +   '</linearGradient>'
+    +   '<radialGradient id="' + i('gloss') + '" cx="50%" cy="50%" r="50%">'
+    +     '<stop offset="0%" stop-color="rgba(255,255,255,.95)"/><stop offset="60%" stop-color="rgba(255,255,255,.35)"/><stop offset="100%" stop-color="rgba(255,255,255,0)"/>'
+    +   '</radialGradient>'
+    +   '<filter id="' + i('soft') + '" x="-40%" y="-40%" width="180%" height="180%">'
+    +     '<feGaussianBlur stdDeviation="3.2"/>'
+    +   '</filter>'
+    +   '<filter id="' + i('softer') + '" x="-40%" y="-40%" width="180%" height="180%">'
+    +     '<feGaussianBlur stdDeviation="1.6"/>'
+    +   '</filter>'
+    +   '<clipPath id="' + i('clip') + '"><circle cx="50" cy="50" r="34"/></clipPath>'
+    + '</defs>'
+    + '<circle cx="50" cy="50" r="49" fill="rgba(255,255,255,.05)"/>'
+    + '<g clip-path="url(#' + i('clip') + ')">'
+    +   '<circle cx="50" cy="50" r="34" fill="url(#' + i('core') + ')"/>'
+    +   '<g class="xy-spin">'
+    +     '<ellipse cx="63" cy="29" rx="19" ry="13" fill="url(#' + i('purple') + ')" filter="url(#' + i('soft') + ')" opacity=".95"/>'
+    +     '<path d="M31 59 a 24 24 0 0 0 17 16" stroke="url(#' + i('teal') + ')" stroke-width="7.5" stroke-linecap="round" fill="none" filter="url(#' + i('softer') + ')"/>'
+    +     '<ellipse cx="72" cy="60" rx="10" ry="14" fill="url(#' + i('orange') + ')" filter="url(#' + i('soft') + ')" opacity=".92"/>'
+    +     '<ellipse cx="66" cy="72" rx="7" ry="5" fill="#ffd76b" filter="url(#' + i('softer') + ')" opacity=".9"/>'
+    +   '</g>'
+    + '</g>'
+    + '<ellipse cx="37" cy="27" rx="17" ry="9.5" fill="url(#' + i('gloss') + ')" opacity=".75" transform="rotate(-26 37 27)"/>'
+    + '<circle cx="70" cy="20" r="3.2" fill="rgba(255,255,255,.65)" filter="url(#' + i('softer') + ')"/>'
+    + '<path d="M17 63 a 37 37 0 0 0 26 25" stroke="rgba(255,255,255,.28)" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".55"/>'
+    + '<circle cx="50" cy="50" r="48.6" fill="none" stroke="rgba(255,255,255,.30)" stroke-width="1.5"/>'
+    + '</svg>';
+}
+document.getElementById('ball').innerHTML = xyBallSVG(0);
+</script></body></html>

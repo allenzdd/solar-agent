@@ -1,0 +1,10 @@
+{
+  "name": "solar-webview-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "光储电站 web-view 小程序发布工具",
+  "dependencies": {
+    "miniprogram-automator": "^0.13.0",
+    "puppeteer-core": "^25.19.0"
+  }
+}

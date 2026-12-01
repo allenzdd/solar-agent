@@ -45,8 +45,9 @@ function collect(directory) {
   }
 }
 collect(path.join(root, 'public'));
+const healthReport = fs.readFileSync(path.join(root,'server/health-report.mjs'),'utf8').replace("import { inverterRisk } from './inverter-risk.mjs';",'').replace('export function','function');
 const querySource=fs.readFileSync(path.join(root,'server/workspace-query.mjs'),'utf8').replace("import {applyInverterDrill} from './inverter-drill.mjs';",'').replace("import {enrichEnergySnapshot} from './energy.mjs';",'').replace("import {applySeasonalShade} from './seasonal-shade.mjs';",'').replace("import {projectTargetSoc} from './target-soc.mjs';",'').replaceAll('export ','');
-const queryBundle='const {queryWorkspace,workspaceTool}=(()=>{\n'+querySource+'\nreturn {queryWorkspace,workspaceTool};})();\n';
+const queryBundle='const {queryWorkspace,workspaceTool}=(()=>{\n'+healthReport+'\n'+querySource.replace("import { plantHealthReport } from './health-report.mjs';",'')+'\nreturn {queryWorkspace,workspaceTool};})();\n';
 const targetSoc=fs.readFileSync(path.join(root,'server/target-soc.mjs'),'utf8').replaceAll('export ','');
 const seasonalShade=fs.readFileSync(path.join(root,'server/seasonal-shade.mjs'),'utf8').replaceAll('export ','');
 const agentLoop=fs.readFileSync(path.join(root,'server/agent-loop.mjs'),'utf8').replaceAll('export ','');

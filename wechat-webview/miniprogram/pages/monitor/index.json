@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "光储电站",
+  "usingComponents": {
+    "blank": "/components/blank/blank"
+  }
+}

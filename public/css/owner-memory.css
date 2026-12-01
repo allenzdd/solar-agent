@@ -7,10 +7,10 @@
 .om-pill { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:12px; text-align:left; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:16px; font:inherit; font-size:13px; cursor:pointer; }
 .om-pill:hover { background:var(--selected); border-color:var(--accent-text); }
 .om-topic-icon { width:30px; height:30px; flex-shrink:0; border-radius:10px; display:grid; place-items:center; background:color-mix(in srgb, var(--accent-text) 12%, transparent); color:var(--accent-text); font-size:18px; }
-.om-revenue { color:#b88223; background:rgba(205,158,60,.12); }
-.om-generation { color:#219879; background:rgba(42,174,126,.12); }
-.om-temperature { color:#df7e36; background:rgba(232,132,55,.12); }
-.om-health { color:#6983ce; background:rgba(110,134,215,.12); }
+.om-revenue { color:var(--amber); background:rgba(205,158,60,.12); }
+.om-generation { color:var(--green); background:rgba(42,174,126,.12); }
+.om-temperature { color:var(--amber); background:rgba(232,132,55,.12); }
+.om-health { color:var(--accent-text); background:rgba(110,134,215,.12); }
 .om-pill-copy { min-width:0; display:flex; flex-direction:column; gap:4px; line-height:1.5; }
 .om-pill-copy small { font-size:10px; color:var(--muted); }
 .om-entry { display:block; margin:10px auto 0; background:transparent; color:var(--accent-text); border:0; font:inherit; font-size:11px; padding:8px; cursor:pointer; }
@@ -44,7 +44,7 @@
 .om-memory-footer { display:flex; gap:4px; align-items:center; margin-top:4px; }
 .om-memory-footer small { flex:1; color:var(--muted); font-size:10px; line-height:1.6; }
 .om-demo { border-top:1px solid var(--divider); margin-top:18px; padding-top:18px; }
-.om-action,.om-secondary { width:100%; border:0; border-radius:12px; padding:12px; font:inherit; font-size:12px; margin-top:10px; background:#1478ff; color:white; cursor:pointer; }
+.om-action,.om-secondary { width:100%; border:0; border-radius:12px; padding:12px; font:inherit; font-size:12px; margin-top:10px; background:var(--action); color:white; cursor:pointer; }
 .om-secondary { background:var(--selected); color:var(--accent-text); }
 .om-empty,.om-privacy { font-size:11px; line-height:1.8; color:var(--muted); }
 .om-privacy { margin:18px 0 8px; font-size:10px; }
