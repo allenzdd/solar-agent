@@ -36,18 +36,23 @@ function attachRetry(row, question, images) {
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry'; retry.textContent = '重试';
   retry.onclick = function () { retry.remove(); sendRetry(question, images); }; row.querySelector('.bubble').appendChild(retry);
 }
-async function askModel(question, images) {
+async function askModel(question, images, designReport=false) {
   if (generating) return;
   const started = performance.now();
   const row = addMsg('ai', '', true), controller = new AbortController(), conversation = convoId;
   abortCtl = controller; setGenerating(true);
   let text = '', dataSource = '';
   try {
-    text = await SolarApi.chat({ messages: buildMessages(question, images), selectedPlantId: stations.find(station => xyScope !== 'all' && station.name === xyScope)?.pid, signal: controller.signal, onSource(value){dataSource=value;}, onAgentEvent(event){if(convoId!==conversation)return;const note=document.getElementById('xy-note');if(note)note.textContent=event.type==='tool_start'?'正在查询电站数据…':event.type==='completed'?'电站数据分析完成':'正在分析 · 第 '+event.step+' 步';}, onDelta(value) { text = value; if (convoId === conversation) setBubbleText(row, value); } });
+    const request = designReport ? question+'\n\n请结合本轮与对话中已有的项目条件直接撰写可独立阅读的光储定容设计报告。列出输入和假设、光伏装机与约束、储能推荐功率(kW)与容量(kWh)及依据、经济测算条件和待核实项。遵守用户指定范围。资料不足时先给条件化方案、公式或待填参数，不虚构现场数据，也不要仅用追问结束。' : question;
+    text = await SolarApi.chat({ messages: buildMessages(request, images), selectedPlantId: stations.find(station => xyScope !== 'all' && station.name === xyScope)?.pid, signal: controller.signal, onSource(value){dataSource=value;}, onAgentEvent(event){if(convoId!==conversation)return;const note=document.getElementById('xy-note');if(note)note.textContent=event.type==='tool_start'?'正在查询电站数据…':event.type==='completed'?'电站数据分析完成':'正在分析 · 第 '+event.step+' 步';}, onDelta(value) { text = value; if (convoId === conversation) setBubbleText(row, value); } });
     if (convoId !== conversation) return;
     if(dataSource==='server-query'){const source=document.createElement('small');source.className='xy-query-source';source.textContent='已查询服务器保存的电站数据';row.querySelector('.bubble').append(source);}
     if (!text) setBubbleText(row, '（模型未返回内容，请重试）');
-    else { showAnswerTime(row, started); convo.history.push({ role: 'user', content: question }, { role: 'assistant', content: text }); globalThis.HumanSupportDemo?.afterAnswer(question,text); }
+    else { if (designReport) {
+        setBubbleText(row,text);
+        SimpleDesign.attachWrittenReport(row,text);
+      }
+      showAnswerTime(row, started); convo.history.push({ role: 'user', content: question }, { role: 'assistant', content: text }); globalThis.HumanSupportDemo?.afterAnswer(question,text); }
   } catch (cause) {
     if (convoId !== conversation) return;
     if (cause.name === 'AbortError') {

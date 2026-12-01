@@ -1429,8 +1429,11 @@ async function askLLM(q, imgs){
   const started = performance.now();
   const hasImg = !!(imgs && imgs.length);
   if (!hasImg && q.trim()==='转到人工客服') { globalThis.HumanSupportDemo?.handle(q,imgs); return; }
+  if (globalThis.SimpleDesign?.wantsDesign(q)) {
+    if (!hasImg && SimpleDesign.handle(q)) return;
+    return askModel(q,imgs,true);
+  }
   if (!hasImg && globalThis.AfterSales?.handle(q)) return;
-  if (!hasImg && globalThis.SimpleDesign?.handle(q)) return;
   if (!hasImg && globalThis.CustomSkills?.handle(q)) return;
   if (!hasImg && timeLocalAnswer(() => globalThis.TaskFollowDemo?.handle(q), started)) return;
   if (!hasImg && timeLocalAnswer(() => globalThis.DeviceParameterDemo?.handle(q), started)) return;

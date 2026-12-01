@@ -46,11 +46,11 @@
     update();
   }
   function build(initial) {
-    const d = global.SolarDesignModel.defaults;
     if (key === 'design') {
-      field('项目位置', 'location', 'select', [[d.location,d.location]]);
-      field('屋顶面积（㎡）','area','number',initial.area ?? d.area,{min:10,max:100000000,step:'any'});
-      field('年用电量（度）','load','number',initial.annualLoad ?? d.annualLoad,{min:1,max:100000000000,step:'any'});
+      if (!Object.keys(initial).length) initial=global.SolarDesignModel.defaults;
+      field('项目地址','location','text',initial.location ?? '',{required:false,maxLength:60,placeholder:'输入城市、区县或详细地址'});
+      field('屋顶面积（㎡）','area','number',initial.area ?? '',{required:false,min:10,max:100000000,step:'any'});
+      field('年度用电量（度）','load','number',initial.annualLoad ?? '',{required:false,min:1,max:100000000000,step:'any'});
     } else if (key === 'report') {
       field('每月几号','day','number',3,{min:1,max:31,step:1});
       field('推送时间（北京时间）','time','time','08:00');
@@ -82,7 +82,15 @@
   function update() {
     const v = name => form.elements.namedItem(name).value;
     let query, hint;
-    if (key === 'design') query = `请为${v('location')}的厂房生成光储定容报告，屋顶面积 ${v('area')} ㎡，年用电量 ${v('load')} 度。`;
+    if (key === 'design') {
+      const parts = ['请生成光储定容报告'];
+      if (v('location').trim()) parts.push('项目地址「'+v('location').trim()+'」');
+      if (v('area')) parts.push('屋顶面积 '+Number(v('area'))+' ㎡');
+      if (v('load')) parts.push('年用电量 '+Number(v('load'))+' 度');
+      hint = '屋顶面积和年用电量至少填写一项。';
+      form.elements.namedItem('area').setCustomValidity(v('area') || v('load') ? '' : hint);
+      query = parts.join('，')+'。';
+    }
     if (key === 'report') query = `请每月${v('day')}号 ${v('time')} 在小源里推送上月运营报告。`;
     if (key === 'health') query = `请对「${v('station')}」进行逆变器健康诊断。`;
     if (key === 'battery') {

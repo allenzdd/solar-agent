@@ -177,7 +177,9 @@
       if (message.role === 'assistant' && Array.isArray(message.health?.items)) {
         HealthDemo.restore(message.health);
       } else if (message.role === 'assistant' && message.design && typeof message.design === 'object') {
-        SimpleDesign.generate(message.design);
+        if (message.design.kind==='written' && typeof message.design.body==='string') {
+          SimpleDesign.attachWrittenReport(addMsg('ai',message.design.body),message.design.body);
+        } else SimpleDesign.generate(message.design,false);
       } else if (message.role === 'assistant') {
         const source = document.createElement('div');
         if (typeof message.markup === 'string') source.innerHTML = staticMarkup(message.markup);
@@ -207,7 +209,7 @@
         }
       }
     }
-    convo.history = record.messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
+    convo.history = record.messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.design?.kind==='written' ? m.design.body : m.text }));
     lastAsk = convo.history.filter(m => m.role === 'user').at(-1)?.content || '';
     previousSnapshot = JSON.stringify([record.id, collect()]);
     chat.scrollTop = chat.scrollHeight;
