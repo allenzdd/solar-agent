@@ -1,15 +1,17 @@
+import { creditTokenCount } from './credits.mjs';
+
 // Runtime-neutral tool loop. Never accepts executable tools from the browser.
-export async function runAgentLoop({call,messages,tools,execute,signal,stream=false,maxSteps=8,maxCalls=24,maxTokens=4096}) {
+export async function runAgentLoop({call,messages,tools,execute,signal,settleUsage,stream=false,maxSteps=8,maxCalls=24,maxTokens=4096}) {
  const history=structuredClone(messages), encoder=new TextEncoder();
  const stopped=(code,message,status=502)=>Object.assign(new Error(message),{code,status});
  async function run(emit=()=>{}) {
-  const seen=new Map(); let count=0;
+  const seen=new Map(); let count=0, totalTokens=0, usageComplete=true;
   for(let step=1;step<=maxSteps;step++) {
    signal.throwIfAborted();
    emit({agent:{type:'model_start',step}});
    const response=await call({messages:history,tools,tool_choice:step===1?{type:'function',function:{name:'query_workspace'}}:step===maxSteps||count>=maxCalls?'none':'auto',stream,max_tokens:maxTokens},signal);
    if(!response.ok){await response.body?.cancel();throw stopped('upstream_error','模型服务暂时不可用，请稍后重试',response.status===429?429:502);}
-   let message, finish;
+   let message, finish, usage;
    if(stream) {
     const reader=response.body?.getReader();if(!reader)throw stopped('empty_response','模型未返回内容');
     const decoder=new TextDecoder(); let buffer='',content='',reasoning='',ended=false;const calls=[];
@@ -17,6 +19,7 @@ export async function runAgentLoop({call,messages,tools,execute,signal,stream=fa
      const data=block.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
      if(!data)return;if(data==='[DONE]'){ended=true;return;}
      const p=JSON.parse(data);if(p.error)throw stopped('upstream_error','模型生成中断，请重试');
+     if(p.usage!=null)usage=p.usage;
      const choice=p.choices?.[0];if(!choice)return;const d=choice.delta||{};
      if(choice.finish_reason)finish=choice.finish_reason;
      if(typeof d.content==='string'){content+=d.content;emit({choices:[{index:0,delta:{content:d.content}}]});}
@@ -39,15 +42,19 @@ export async function runAgentLoop({call,messages,tools,execute,signal,stream=fa
     }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
     message={role:'assistant',content:content||null,...(calls.length?{tool_calls:calls}:{}),...(reasoning?{reasoning_content:reasoning}:{})};
    }else{
-    const payload=await response.json();message=payload.choices?.[0]?.message;finish=payload.choices?.[0]?.finish_reason;
+    const payload=await response.json();message=payload.choices?.[0]?.message;finish=payload.choices?.[0]?.finish_reason;usage=payload.usage;
    }
+   const tokens=creditTokenCount(usage);
+   if(tokens===null)usageComplete=false;else totalTokens+=tokens;
    if(!message||finish==='length')throw stopped('incomplete_response','模型响应不完整，请缩小查询范围后重试');
    const calls=message.tool_calls;
    if(!calls?.length){
     if(step===1)throw stopped('query_required','模型未执行电站数据查询，请重试');
     if(typeof message.content!=='string'||!message.content.trim())throw stopped('empty_response','模型未返回回答');
-    emit({agent:{type:'completed',step,toolCalls:count}});
-    return {choices:[{index:0,message:{role:'assistant',content:message.content},finish_reason:'stop'}],agent:{steps:step,toolCalls:count}};
+    signal.throwIfAborted();
+    const creditUsage=await settleUsage?.(usageComplete?totalTokens:null,signal);
+    emit({agent:{type:'completed',step,toolCalls:count},...(creditUsage?{creditUsage}:{})});
+    return {choices:[{index:0,message:{role:'assistant',content:message.content},finish_reason:'stop'}],agent:{steps:step,toolCalls:count},...(creditUsage?{creditUsage}:{})};
    }
    if(!Array.isArray(calls)||calls.length>6||Array.from(calls).some(c=>!c||!c.id||typeof c.id!=='string')||new Set(calls.map(c=>c.id)).size!==calls.length)throw stopped('invalid_tool_calls','模型工具调用格式无效');
    history.push({role:'assistant',content:message.content||null,tool_calls:calls,...(typeof message.reasoning_content==='string'?{reasoning_content:message.reasoning_content}:{})});

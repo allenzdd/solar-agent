@@ -14,6 +14,12 @@
 <link rel="stylesheet" href="css/manager-light.css?v=20261110">
 <section class="manager-access" id="manager-access"><form class="manager-login" id="manager-login-form"><h1>电站仿真管理端</h1><p>使用管理口令登录，创建电站并将数据同步给独立 APP。首次运行可导入本浏览器原有电站；运行时请保持管理页打开。</p><label for="manager-token">管理口令</label><input type="password" id="manager-token" autocomplete="current-password" placeholder="MANAGER_TOKEN"><label class="manager-remember"><input type="checkbox" id="manager-remember" checked>记住登录 30 天</label><button type="submit">登录管理面</button><button type="button" id="manager-takeover">接管运行</button><p class="manager-login-message" id="manager-login-message" role="status"></p></form></section>
 <div class="manager-bar"><span id="manager-sync" role="status">正在连接共享服务…</span><span class="grow"></span><button type="button" id="manager-show-code">显示 / 隐藏 APP 控制码</button><input class="manager-control-code" id="manager-control-code" type="password" readonly aria-label="APP 控制口令"><button type="button" id="manager-logout">退出管理</button></div>
+<section class="manager-bar manager-credits" id="manager-credits" aria-labelledby="manager-credit-title">
+  <h2 id="manager-credit-title">小源积分演示</h2>
+  <span id="manager-credit-usage" role="status">正在获取共享用量…</span><span class="grow"></span>
+  <button type="button" data-credit-action="exceed">一键超额</button>
+  <button type="button" data-credit-action="reset">一键归零</button>
+</section>
 
 <section id="manager-viewer" class="wrap" hidden><div class="mh-card"><h2>电站实时概览</h2><p id="viewer-stations" style="white-space:pre-line"></p><button type="button" id="viewer-takeover">接管运行并编辑</button></div></section>
 <style>#manager-viewer[hidden],body[data-manager-mode="viewer"] > :is(header.top,main.wrap){display:none}</style>
@@ -52,8 +58,8 @@
 <main class="wrap">
   <details class="sim-sec reminder-lab" open>
     <summary>小源主动提醒 · 仿真演练</summary>
-    <p class="sp-tip">所有主动提醒统一从这里演示：选择电站，再点击场景。APP 约 5 秒内显示提醒，重复点击可重新演示。策略、扩容与天气均为 Demo，不执行真实控制或下单。温升演练会改变模拟温度；新卡片持续保留到结束或重置，不受加速影响。</p>
-    <div class="reminder-lab-row"><label for="reminder-plant">演练电站</label><select id="reminder-plant"></select><button type="button" data-reminder-scenario="saving">省钱机会 · 谷充峰放</button><button type="button" data-reminder-scenario="monthly_report">上月运营报告</button><button type="button" data-reminder-scenario="storage_upgrade">增购储能建议</button><button type="button" data-reminder-scenario="weather_backup">天气风险 · 提高备用电</button><button type="button" data-reminder-scenario="heat">电池温升提醒</button><button type="button" data-reminder-scenario="inverter_heat">逆变器过热风险</button><button type="button" data-reminder-scenario="typhoon">台风预警演练</button><button type="button" data-reminder-scenario="clear">结束所选电站全部演练</button><button type="button" id="reminder-reset">重置全部演示提醒</button></div>
+    <p class="sp-tip">选择电站，再点击场景。台风预警演练会在 APP 电站列表和所选电站详情页显示备电评估。有缺口且能增加备用电时可查看备电建议。确认采用后，仿真临时预留电量，到期自动恢复原策略。温升演练会改变模拟温度。</p>
+    <div class="reminder-lab-row"><label for="reminder-plant">演练电站</label><select id="reminder-plant"></select><button type="button" data-reminder-scenario="saving">省钱机会 · 谷充峰放</button><button type="button" data-reminder-scenario="monthly_report">上月运营报告</button><button type="button" data-reminder-scenario="storage_upgrade">增购储能建议</button><button type="button" data-reminder-scenario="weather_backup">台风预警 · 备电评估</button><button type="button" data-reminder-scenario="heat">电池温升提醒</button><button type="button" data-reminder-scenario="inverter_heat">逆变器过热风险</button><button type="button" data-reminder-scenario="clear">结束所选电站全部演练</button><button type="button" id="reminder-reset">重置全部演示提醒</button></div>
     <p class="sp-tip">重置全部：结束所有电站的演练，并收起当前所有提醒气泡（包含月报）；历史报告保留。后续新事件仍会正常提醒。</p>
     <p id="reminder-lab-status" class="sp-tip" role="status"></p>
     <div class="reminder-lab-row"><strong>主动感知意图 · 苏州电站</strong><button type="button" data-intent-action="trigger">触发冬季遮挡 · 收益偏低</button><button type="button" data-intent-action="restore">恢复正常 · 收起意图提醒</button></div>
@@ -322,8 +328,9 @@
 <div class="toast" id="toast"></div>
 
 <script src="js/workspace-client.js"></script>
-<script src="js/simulator.js?v=20261110-light"></script>
-<script src="js/manager-bridge.js"></script>
+<script src="js/strategy-model.js?v=20261208-holiday-strategy"></script>
+<script src="js/simulator.js?v=20261210-weather-reserve"></script>
+<script src="js/manager-bridge.js?v=20261210-typhoon-trigger"></script>
 <script src="js/manager-history.js?v=20261110-light"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../public/js/manager-bridge.js',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(upload,renew=async()=>({}),occupied=false) {
+async function setup(upload,renew=async()=>({}),occupied=false,save=async()=>({})) {
   let clock=100000,leases=0;
   const calls=[],nodes=new Map(),timers=[];
   const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',checked:true,hidden:false,addEventListener(){},replaceChildren(){},append(){}});return nodes.get(id);};
@@ -21,6 +21,7 @@ async function setup(upload,renew=async()=>({}),occupied=false) {
       if(path==='state'&&options.method)return upload(options);
       if(path==='state')return{snapshot:null};
       if(path==='commands')return{commands:[]};
+      if(path==='config')return save(options);
       return{};
     }},
   });
@@ -59,6 +60,22 @@ test('upload failures back off and retry the latest pending snapshot',async()=>{
   u.advance(1501);for(const timer of u.timers)timer();await tick();
   assert.equal(attempts,2);
   assert.equal(u.calls.filter(c=>c.path==='state'&&c.method).at(-1).data.snapshot.v,4);
+});
+
+test('manager acknowledges a holiday reservation only after its configuration is saved',async()=>{
+  let finishConfig;
+  const u=await setup(async()=>({}),undefined,false,()=>new Promise(resolve=>{finishConfig=resolve;}));
+  const bridge=u.context.ManagerBridge;
+  bridge.saveConfig([{id:'P1',holidayStrategy:{id:'holiday-one'}}]);
+  bridge.ack({id:'holiday-1',type:'holiday-strategy'},true,'已预约');
+  await tick();
+  assert.ok(u.calls.some(c=>c.path==='config'));
+  assert.ok(!u.calls.some(c=>c.path==='commands/holiday-1/ack'));
+  finishConfig({});
+  await tick();
+  for(const timer of u.timers)timer();
+  await tick();
+  assert.ok(u.calls.some(c=>c.path==='commands/holiday-1/ack'&&c.data.ok));
 });
 
 test('large snapshot upload is losslessly compressed below the observed interrupted-upload size',async()=>{

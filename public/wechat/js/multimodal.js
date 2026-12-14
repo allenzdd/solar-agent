@@ -49,7 +49,7 @@
  for(const name of ['效果示意','尺寸示意'])tabs.append(button(name,()=>{mode=name;paint();}));body.append(tabs,visual,el('strong','','安装建议'),list(['设备安装在独立、承重可靠的区域，避免疏散通道和门窗开启区。','设备型号、数量与尺寸待选型确认；图中位置仅演示布局。','通风、维护、消防与电气条件由安装商结合设备说明书和当地要求核验。']));paint();});}
  async function analyze(ctx,container){if(generating){toast('正在分析，请稍候');return;}const started=performance.now();const waiting=el('div','mm-pending','正在分析照片 / 视频关键帧…');container.append(waiting);const controller=new AbortController(),conversation=convoId;abortCtl=controller;setGenerating(true);try{const response=await fetch('/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:ctx.task,question:ctx.question,images:ctx.images,videoHashes:ctx.videoHashes||[],photoHashes:ctx.photoHashes||[],photoSignatures:ctx.photoSignatures||[],videoFrames:ctx.videoFrames||0}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(24000)])});const value=await response.json();if(!response.ok)throw Error(value.error?.message||'视觉服务暂不可用');ctx.result=value;}catch{ctx.result={source:'unavailable',answer:'已收到素材，当前视觉服务暂不可用。可以继续补充现场信息，或使用下方内置案例演示。'};}finally{waiting.remove();if(conversation===convoId){setGenerating(false);abortCtl=null;}}
  if(conversation!==convoId||!container.isConnected)return;
- if(ctx.result.caseId)ctx.caseId=ctx.result.caseId;if(ctx.result.source==='annotated-site')ctx.demo=true;if(['indicator','installation'].includes(ctx.result.task))ctx.task=ctx.result.task;if(ctx.task==='indicator')lamps(ctx,container);else if(ctx.task==='installation')install(ctx,container);else{const box=el('div','mm-card');heading(box,'◈','图片 / 视频初步分析',ctx);box.append(el('p','',ctx.result.answer),list(ctx.result.observations||[]));container.append(box);choose(ctx,container);} if(ctx.result.source!=='unavailable')showAnswerTime(container.parentElement,started); }
+ if(ctx.result.caseId)ctx.caseId=ctx.result.caseId;if(ctx.result.source==='annotated-site')ctx.demo=true;if(['indicator','installation'].includes(ctx.result.task))ctx.task=ctx.result.task;if(ctx.task==='indicator')lamps(ctx,container);else if(ctx.task==='installation')install(ctx,container);else{const box=el('div','mm-card');heading(box,'◈','图片 / 视频初步分析',ctx);box.append(el('p','',ctx.result.answer),list(ctx.result.observations||[]));container.append(box);choose(ctx,container);} if(ctx.result.source!=='unavailable'){showAnswerTime(container.parentElement,started);globalThis.SolarCredits?.answer(container.parentElement,ctx.result.creditUsage);} }
  function choose(ctx,container){const actions=el('div','mm-actions');actions.append(button('识别指示灯',()=>analyze({...ctx,task:'indicator'},container),'mm-primary'),button('评估安装空间',()=>analyze({...ctx,task:'installation'},container),'mm-secondary'));container.append(actions,el('small','mm-note','可选择分析方向，也可继续发送文字、照片或视频。'));}
  function handleBill(question,images){
   const sample=images?.length===1 && media.get(images[0])?.hash==='33f377b06b7e82466c9505493eef8b2e629f110f494f223a83fc4dc373c32c25';
@@ -81,7 +81,7 @@
    if(conversation!==convoId)return;
    if(!response.ok || !result.bill)throw Error('无法确认账单明细，请上传清晰的费用明细页后重试。');
    row.remove();
-   offerBillTariff(question,result.bill,started,'账单图片识别');
+   offerBillTariff(question,result.bill,started,'账单图片识别',result.creditUsage);
   }catch(error){
    if(conversation===convoId)setBubbleText(row,controller.signal.aborted?'已停止识别。':'无法确认账单明细，请上传清晰的费用明细页后重试。');
   }finally{

@@ -14,6 +14,31 @@
   const status = message => { document.getElementById('manager-sync').textContent = message; };
   const loginMessage = message => { document.getElementById('manager-login-message').textContent = message; };
   async function send(path, method, data) { return WorkspaceClient.request(path, { token, method, data, signal: AbortSignal.timeout(12000) }); }
+  const creditPanel = document.getElementById('manager-credits');
+  const creditButtons = [...(creditPanel?.querySelectorAll?.('[data-credit-action]') ?? [])];
+  const creditNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
+  let creditBusy = false;
+  async function updateCredits(action) {
+    if (!creditButtons.length || creditBusy) return;
+    creditBusy = true;
+    for (const button of creditButtons) button.disabled = true;
+    const label = document.getElementById('manager-credit-usage');
+    try {
+      const data = await send('credits', action ? 'POST' : 'GET', action ? { action } : undefined);
+      const format = tokens => creditNumber.format(tokens / 1000);
+      label.textContent = '本月共享用量 ' + format(data.usedTokens) + ' / ' + format(data.limitTokens) + ' 积分'
+        + (data.overageTokens ? ' · 超额 ' + format(data.overageTokens) + ' 积分' : '');
+    } catch (cause) {
+      label.textContent = '积分操作失败：' + cause.message;
+    } finally {
+      creditBusy = false;
+      for (const button of creditButtons) button.disabled = false;
+    }
+  }
+  for (const button of creditButtons) button.addEventListener('click', () => void updateCredits(button.dataset.creditAction));
+  if (creditButtons.length) window.addEventListener('focus', () => {
+    if (document.body.dataset.managerReady) void updateCredits();
+  });
   function loseLease(cause) {
     if (cause.status === 409 && ready) {
       ready = false;
@@ -84,6 +109,7 @@
       if (session.config) { try { localStorage.setItem('fs_sim_plants_v2', JSON.stringify(session.config)); } catch {} }
       document.getElementById('manager-access').hidden = true;
       document.body.dataset.managerReady = 'true';
+      void updateCredits();
       document.getElementById('manager-token').value = '';
       document.getElementById('manager-control-code').value = session.appControlToken;
       viewer = !running;
@@ -153,13 +179,23 @@
     get serverConfig() { return session?.config ?? null; },
     saveConfig(plants) { pendingConfig = plants; void flushConfig(); },
     publish(snapshot) { if (!ready) return; pendingSnapshot = snapshot; void flushSnapshot(); },
-    ack(command, ok, msg) { if (ready) { pendingAcks.set(command.id, { owner, ok, msg }); void flushAcks(); } },
+    ack(command, ok, msg) {
+      if (!ready) return;
+      pendingAcks.set(command.id, { data:{owner,ok,msg}, waitForConfig:ok&&['holiday-strategy','weather-reserve'].includes(command.type) });
+      void flushAcks();
+    },
   });
   let ackBusy = false;
   async function flushAcks() {
     if (!ready || ackBusy) return;
     ackBusy = true;
-    try { for (const [id, data] of pendingAcks) { await send('commands/' + encodeURIComponent(id) + '/ack', 'POST', data); pendingAcks.delete(id); } }
+    try {
+      for (const [id, {data,waitForConfig}] of pendingAcks) {
+        if (waitForConfig && (configBusy || pendingConfig)) continue;
+        await send('commands/' + encodeURIComponent(id) + '/ack', 'POST', data);
+        pendingAcks.delete(id);
+      }
+    }
     catch (cause) { loseLease(cause); }
     finally { ackBusy = false; }
   }
@@ -201,10 +237,21 @@
     if (!ready || !lab.value) { message.textContent = '请先登录并创建电站。'; return; }
     button.disabled = true;message.textContent='正在为所选电站设置演练…';
     try {
-      const result=await send('reminders/scenario', 'POST', { plantId: lab.value, type: button.dataset.reminderScenario, compact: true });
+      const selected=button.dataset.reminderScenario;
+      const type=selected==='typhoon'?'weather_backup':selected, plant=PLANTS.find(p=>p.id===lab.value);
+      const projection=type==='weather_backup'?recommendWeatherReserve(plant,SIMTIME.utc):null;
+      const weather=projection?.reason?{backup:null,assessment:{...weatherReserveWindow(plant,SIMTIME.utc),reason:projection.reason}}:
+        projection?{backup:projection}:{};
+      const result=await send('reminders/scenario', 'POST', { plantId: lab.value, type, compact: true,
+        ...weather });
+      if(type==='clear'&&plant.weatherReserve){plant.weatherReserve=null;savePlantCfg();publishState();}
       applyThermal(result.snapshot?.plants);simRender();
       try{localStorage.setItem('solar-reminder-change',String(Date.now()));}catch{}
-      message.textContent=button.dataset.reminderScenario==='clear'?'所选电站全部演练已结束，逆变器温度已恢复正常。':button.dataset.reminderScenario==='inverter_heat'?'已生成逆变器过热风险提醒。演练从 45℃ 开始升温，APP 小源提醒中可查看模拟温升曲线。':`“${button.textContent}”提醒已生成，请打开 APP 查看小源提醒（约5秒同步）。可点击“去对话”继续演示；再次点击可重放。`;
+      if(projection){
+        message.textContent=(projection.reason?projection.reason+' 已生成评估。':'已生成台风阴雨备电建议。')+' ';
+        const link=document.createElement('a');link.href='/app/';link.target='_blank';link.rel='noopener';link.textContent='去 APP 查看小源提醒';
+        message.append(link);
+      }else message.textContent=type==='clear'?'所选电站全部演练已结束，逆变器温度已恢复正常。':type==='inverter_heat'?'已生成逆变器过热风险提醒。演练从 45℃ 开始升温，APP 小源提醒中可查看模拟温升曲线。':`“${button.textContent}”提醒已生成，请打开 APP 查看小源提醒（约5秒同步）。可点击“去对话”继续演示；再次点击可重放。`;
     } catch (cause) { message.textContent = cause.message; }
     finally { button.disabled = false; }
   });
@@ -215,6 +262,10 @@
     button.disabled = true;
     try {
       const result = await send('reminders/reset', 'POST', {});
+      if(PLANTS.some(p=>p.weatherReserve)){
+        for(const p of PLANTS)p.weatherReserve=null;
+        savePlantCfg();publishState();
+      }
       applyThermal(result.snapshot?.plants);simRender();
       message.textContent = `已结束全部演练，逆变器温度恢复正常，收起 ${result.archived} 条当前提醒。APP 约5秒内同步；再次点击演练才会升温。`;
     } catch (cause) { message.textContent = cause.message; }

@@ -1,0 +1,49 @@
+.pd-chart-card {
+  --pc-solar: var(--chart-tariff, #ba7525);
+  --pc-load: var(--chart-solar, #268f79);
+  --pc-battery: var(--chart-soc, #8a63c5);
+  --pc-grid-power: var(--chart-blue, #4884d4);
+  --pc-discharge: var(--pc-solar);
+  --pc-charge: var(--pc-load);
+  --pc-revenue: var(--pc-load);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--pc-load) 6%, var(--panel)), var(--panel) 54%);
+  border: 1px solid var(--border);
+}
+.pd-chart-card header .t { font-weight: 650; }
+.pd-chart-card header button { min-height: 30px; }
+.pd-chart-card .pd-sankey-caption[hidden] { display: none; }
+.pc-source,.pc-hint { color: var(--text-secondary); font-size: 11px; margin: 3px 0 0; line-height: 1.5; }
+.pc-hint { border-top: 1px solid var(--divider); padding-top: 9px; }
+.pc-metrics { display: flex; flex-wrap: wrap; gap: 10px 19px; margin: 13px 0 1px; }
+.pc-metrics > div { display: grid; gap: 3px; }
+.pc-metrics span,.pc-legend { color: var(--text-secondary); font-size: 11px; }
+.pc-metrics strong,.pc-flow-labels strong { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-metrics strong { font-size: 20px; font-weight: 650; }
+.pc-metrics small,.pc-flow-labels small { color: var(--text-secondary); font-size: 10px; font-weight: 500; }
+.pc-metrics i,.pc-legend i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline-end: 4px; background: var(--pc-color); vertical-align: 1px; }
+.pc-legend { display: flex; gap: 12px; justify-content: end; margin-top: 3px; }
+.pc-solar { --pc-color: var(--pc-solar); }
+.pc-load { --pc-color: var(--pc-load); }
+.pc-battery { --pc-color: var(--pc-battery); }
+.pc-grid-power { --pc-color: var(--pc-grid-power); }
+.pc-charge { --pc-color: var(--pc-charge); }
+.pc-discharge { --pc-color: var(--pc-discharge); }
+.pc-revenue { --pc-color: var(--pc-revenue); }
+.pd-chart-card .pc-grid { stroke: var(--divider); }
+.pd-chart-card .pc-zero { stroke: var(--text-secondary); stroke-opacity: .45; }
+.pd-chart-card .pc-line { fill: none; stroke: var(--pc-color); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pd-chart-card .pc-line.pc-load { stroke-dasharray: 5 3; }
+.pd-chart-card .pc-mark { fill: var(--pc-color); }
+.pd-chart-card stop { stop-color: var(--pc-color); }
+.pd-chart-card .pc-revenue { fill-opacity: .43; }
+.pd-chart-card .pc-peak { fill-opacity: 1; }
+.pd-chart-card svg text { fill: var(--text-secondary); font-size: 11px; }
+.pc-flow-header,.pc-flow { display: grid; grid-template-columns: minmax(68px, 1fr) minmax(62px, 1.55fr) minmax(68px, 1fr); gap: 5px; }
+.pc-flow-header { margin: 14px 0 4px; color: var(--text-secondary); font-size: 10px; }
+.pc-flow-header span:nth-child(2) { text-align: center; }
+.pc-flow-header span:last-child,.pc-flow-labels:last-child { text-align: right; }
+.pd-chart-card .pc-flow svg { width: 100%; height: 100%; margin: 0; }
+.pc-flow-labels { position: relative; }
+.pc-flow-labels div { position: absolute; inset-inline: 0; transform: translateY(-50%); display: grid; gap: 2px; }
+.pc-flow-labels span { color: var(--text-secondary); font-size: 10px; white-space: nowrap; }
+.pc-flow-labels strong { font-size: 13px; }

@@ -28,6 +28,53 @@ function settle(a, pid, type, now) {
     e.status = 'recovered'; e.updatedAt = now;
   }
 }
+function weatherBackupExpired(event, utc) {
+  const riskAt=(event.backup||event.assessment)?.riskAt;
+  return !finite(riskAt) || utc < event.simUtc || utc >= riskAt;
+}
+function weatherBackupTitle(today, assessment) {
+  if(assessment)return (today?'今天':'明天')+'台风伴随阴雨，查看备电评估';
+  return today?'今天台风伴随阴雨，建议尽快多留备用电':'明天台风伴随阴雨，建议今晚多留备用电';
+}
+
+function addWeatherBackup(a, p, {backup,assessment}, utc, now) {
+  if (backup===null&&!assessment) {
+    settle(a,p.id,'weather-backup',now);
+    return;
+  }
+  const {riskAt,endsAt,date}=(backup||assessment)||{};
+  if (!finite(riskAt)||riskAt<=utc||riskAt-utc>48*60*minute||!finite(endsAt)||
+      endsAt-riskAt!==6*60*minute||date!==calendar(riskAt,p.tz))
+    throw Object.assign(new Error('备电测算已失效，请刷新管理面后重新发起演练'),{status:409});
+  const event={
+    plantId:p.id,plantName:p.name,type:'weather-backup',level:'warning',simulation:true,demo:true,simUtc:utc,
+    title:weatherBackupTitle(false,!backup),
+  };
+  if(backup){
+    const {mode,baselineKwh,reserveKwh,criticalKw,extraCost,extraCycles,currency}=backup;
+    if (![baselineKwh,reserveKwh,criticalKw,extraCost,extraCycles].every(finite) ||
+        !['solar','offpeak','anytime'].includes(mode) || baselineKwh<0 || reserveKwh<=baselineKwh ||
+        criticalKw<=0 || reserveKwh>criticalKw*6+.01 || !/^[A-Z]{3}$/.test(currency||''))
+      throw Object.assign(new Error('备电测算已失效，请刷新管理面后重新发起演练'),{status:409});
+    const delta=round(reserveKwh-baselineKwh);
+    const before=round(baselineKwh/criticalKw),after=round(reserveKwh/criticalKw);
+    Object.assign(event,{
+      summary:`10:00–16:00 台风阴雨演练，光伏发电预计偏低。建议多留 ${delta} 度电，预计重要负载供电由 ${before} 小时延长到 ${after} 小时。`,
+      advice:'台风阴雨与重要负载为演练假设。测算按风险时段停电、光伏暂时不发电估算，确认后模拟预留电量。',
+      backup:{riskAt,endsAt,date,tz:p.tz,mode,baselineKwh,reserveKwh,criticalKw,extraCost,extraCycles,currency},
+    });
+  }else{
+    const reason=typeof assessment?.reason==='string'?assessment.reason.trim():'';
+    if(!reason||reason.length>100)throw Object.assign(new Error('缺少有效的备电评估结果'),{status:400});
+    Object.assign(event,{
+      summary:'10:00–16:00 台风阴雨演练，光伏发电预计偏低。'+reason,
+      advice:'本次是台风阴雨演练，已评估所选电站的备电条件。',
+      assessment:{riskAt,endsAt,date,tz:p.tz,reason},
+    });
+  }
+  settle(a,p.id,'weather-backup',now);
+  upsert(a,`demo:weather-backup:${p.id}:${now}:${a.events.length}`,event,now);
+}
 function report(a, p, month, record, simUtc, now) {
   const totals = Object.fromEntries(metrics.map(k => [k, round(record.values[k] || 0)]));
   const report = { month, observedFrom: record.first, observedUntil: record.last, samples: record.samples, totals,
@@ -46,6 +93,10 @@ export function evaluateReminders(document, snapshot, now = Date.now()) {
   for (const id of Object.keys(a.plants)) if (!ids.has(id)) { delete a.plants[id]; delete a.scenarios[id]; }
   a.events = a.events.filter(e => ids.has(e.plantId));
   for (const p of snapshot.plants) {
+    for (const e of a.events) if(e.plantId===p.id&&e.type==='weather-backup'&&e.status==='active'&&
+      (weatherBackupExpired(e,utc)||e.backup&&(p.closed||p.weatherReserve?.commandId===e.id.replace(/[^\w-]/g,'-')))){
+      e.status='recovered';e.updatedAt=now;
+    }
     const ps = a.plants[p.id] ||= { months: {}, previous: null, heatSince: null, episode: 0 };
     const date = calendar(utc, p.tz), month = date.slice(0, 7);
     const prev = ps.previous;
@@ -124,9 +175,14 @@ export function reminderFeed(document, now = Date.now()) {
   const snapshot = document?.snapshot;
   const utc = snapshot?.time?.utc || 0;
   const stale = !snapshot || now - snapshot.ts > 30000;
-  const events = (document?.assistant?.events || []).map(e => ({ ...e,
-    status: e.status === 'active' && e.type === 'weather' && (utc > e.expiresSimUtc || now > e.createdAt + 1800000) ? 'recovered' : e.status,
-  }));
+  const events = (document?.assistant?.events || []).map(e => {
+    const period=e.backup||e.assessment;
+    const expired=e.type==='weather'&&(utc>e.expiresSimUtc||now>e.createdAt+1800000)||
+      e.type==='weather-backup'&&weatherBackupExpired(e,utc);
+    if(e.status!=='active')return e;
+    if(expired)return {...e,status:'recovered'};
+    return e.type==='weather-backup'?{...e,title:weatherBackupTitle(period.date===calendar(utc,period.tz),!!e.assessment)}:e;
+  });
   return { events, stale, updatedAt: snapshot?.ts || null, simUtc: utc,
     notice: '仿真提醒 · 温度为演示阈值，天气尚未接入真实预警；月报为观测汇总。' };
 }
@@ -136,14 +192,18 @@ export function setReminderScenario(document, input, now = Date.now(), history =
   if(input.type==='inverter_heat' && p.closed) throw Object.assign(new Error('该电站已停运，请选择运行中的电站进行过热演练'),{status:409});
   const a = state(document), utc = document.snapshot.time.utc;
   if (!finite(utc)) throw Object.assign(new Error('仿真时钟尚未就绪'), { status: 409 });
-  if (['saving', 'monthly_report', 'storage_upgrade', 'weather_backup'].includes(input.type)) {
-    const type = {saving:'saving-opportunity',monthly_report:'monthly',storage_upgrade:'storage-upgrade',weather_backup:'weather-backup'}[input.type];
+  if (input.type==='weather_backup') {
+    addWeatherBackup(a,p,input,utc,now);
+    a.events.sort((x,y)=>y.createdAt-x.createdAt);a.events=a.events.slice(0,200);
+    return;
+  }
+  if (['saving', 'monthly_report', 'storage_upgrade'].includes(input.type)) {
+    const type = {saving:'saving-opportunity',monthly_report:'monthly',storage_upgrade:'storage-upgrade'}[input.type];
     // A new event ID makes replay independent of the viewer's previously handled state.
     settle(a,p.id,type,now);
-    const event = {plantId:p.id,plantName:p.name,type,level:input.type==='weather_backup'?'warning':'info',simulation:true,demo:true,simUtc:utc};
+    const event = {plantId:p.id,plantName:p.name,type,level:'info',simulation:true,demo:true,simUtc:utc};
     if (input.type === 'saving') Object.assign(event,{title:'小源发现一个省钱机会',summary:'峰谷电价存在优化空间，建议评估谷充峰放策略。',advice:'按假设电价与负载生成方案，确认后仅模拟应用，不下发设备控制。'});
     if (input.type === 'storage_upgrade') Object.assign(event,{title:'发现 1 个电站有增购储能空间',summary:'光伏余电可通过增配储能提高自用比例，建议比较扩容前后表现。',advice:'扩容容量、收益与自用率为演示方案假设。点击查看方案可以模拟提交咨询，不会真实下单或扣费。',upgrade:{addKwh:10,beforeAnnual:11500,afterAnnual:14700,beforeSelf:62,afterSelf:78}});
-    if (input.type === 'weather_backup') Object.assign(event,{title:'明天台风风力较大，建议多留一些备用电',summary:'模拟天气风险：建议今晚提前蓄电，为明天重要负载预留电量。',advice:'这是管理端触发的演示，不是真实天气预报。可先评估备用电方案，确认后仅模拟应用。',backup:{beforeReserve:20,afterReserve:60,wind:'8–9 级',hours:'10:00–16:00'}});
     if (input.type === 'monthly_report') {
       const current=calendar(now,'Asia/Shanghai'),first=Date.parse(current.slice(0,7)+'-01T00:00:00+08:00'),month=calendar(first-86400000,'Asia/Shanghai').slice(0,7);
       const d=history?.datasets?.find(d=>d.plantId===p.id&&d.month===month);

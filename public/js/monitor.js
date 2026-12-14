@@ -418,65 +418,17 @@ function pdMetric(key, label, value, unit){
     key + '">' + value + '</span> <small>' + unit + '</small></div><div class="l">' + label + '</div></div></div>';
 }
 const PD_CHART_KEY = 'xy-plant-chart:';
-function pdSelectedChart(pid){
-  if (pid == null) return '';
+function pdChartSelection(pid){
+  if (pid == null) return { id:'' };
   try {
     const selected = localStorage.getItem(PD_CHART_KEY + pid);
-    if (selected !== null) return selected;
-    if (localStorage.getItem('xy-plant-pv-line:' + pid) === '1') return 'pv';
-    return localStorage.getItem('xy-plant-sankey:' + pid) === '1' ? 'sankey' : '';
-  } catch { return ''; }
+    if (selected?.startsWith('{')) return JSON.parse(selected) || { id:'' };
+    if (selected !== null) return { id:selected };
+    if (localStorage.getItem('xy-plant-pv-line:' + pid) === '1') return { id:'pv' };
+    return { id:localStorage.getItem('xy-plant-sankey:' + pid) === '1' ? 'sankey' : '' };
+  } catch { return { id:'' }; }
 }
-function pdSankeyData(p){
-  if (!p || ![p.pv, p.load, p.bat, p.grid].every(Number.isFinite)) {
-    return '<p class="pd-sankey-empty">暂无功率数据，等待仿真台更新。</p>';
-  }
-  const inputs = [
-    ['光伏发电', p.pv, '#248b65'],
-    ['电网购电', p.grid, '#427bd9'],
-    ['储能放电', p.bat, '#9b68d8']
-  ].filter(([,value]) => value > 0);
-  const outputs = [
-    ['负载用电', p.load, '#388bc0'],
-    ['储能充电', -p.bat, '#9b68d8'],
-    ['余电上网', -p.grid, '#427bd9'],
-    ['限发', p.curtail, '#ca8533']
-  ].filter(([,value]) => value > 0);
-  if (!inputs.length && !outputs.length) {
-    return '<p class="pd-sankey-empty">当前没有功率流动。</p>';
-  }
-  const sum = flows => flows.reduce((total, [,value]) => total + value, 0);
-  const scale = 64 / Math.max(sum(inputs), sum(outputs));
-  function column(flows, input){
-    const gap = 9;
-    let nodeY = (112 - sum(flows) * scale - Math.max(0, flows.length - 1) * gap) / 2;
-    let busY = (112 - sum(flows) * scale) / 2;
-    // Keep labels apart even when a flow is too small to occupy a full line.
-    const labelStep = 112 / Math.max(1, flows.length);
-    return flows.map(([name,value,color], index) => {
-      const width = value * scale;
-      const from = input ? 77 : 167, to = input ? 163 : 253;
-      const left = input ? nodeY : busY, right = input ? busY : nodeY;
-      const mid = (from + to) / 2;
-      const path = 'M' + from + ' ' + left + ' C' + mid + ' ' + left + ' ' + mid + ' ' + right + ' ' + to + ' ' + right +
-        ' L' + to + ' ' + (right + width) + ' C' + mid + ' ' + (right + width) + ' ' + mid + ' ' + (left + width) + ' ' + from + ' ' + (left + width) + ' Z';
-      const x = input ? 0 : 330, anchor = input ? 'start' : 'end';
-      const y = (index + 0.5) * labelStep;
-      const label = value.toFixed(2) + ' kW';
-      const group = '<g><title>' + name + ' ' + label + '</title><path d="' + path + '" fill="' + color + '" fill-opacity=".64"/>' +
-        '<rect x="' + (input ? 73 : 253) + '" y="' + nodeY + '" width="4" height="' + width + '" rx="1" fill="' + color + '"/>' +
-        '<text x="' + x + '" y="' + (y - 2) + '" text-anchor="' + anchor + '">' + name +
-        '<tspan x="' + x + '" dy="12" class="pd-sankey-value">' + label + '</tspan></text></g>';
-      nodeY += width + gap;
-      busY += width;
-      return group;
-    }).join('');
-  }
-  return '<svg viewBox="0 0 330 128" role="img" aria-label="当前能量流向及功率">' +
-    '<rect x="163" y="24" width="4" height="64" rx="2" fill="currentColor" opacity=".55"/>' +
-    column(inputs, true) + column(outputs, false) +
-    '<text x="165" y="109" text-anchor="middle" class="pd-sankey-value">电站母线</text></svg>';
-}
+function pdSelectedChart(pid){ return pdChartSelection(pid).id; }
 const pdPvHistory = new Map();
 function pdPvLineData(p){
   const history = globalThis.SolarHistory;
@@ -522,14 +474,17 @@ function pdPvLineData(p){
 }
 const PD_CHARTS = {
   operations: {title:'运营分析卡片',description:'已生成收益、发电量与近7天趋势，可点选日期、切换指标和图表类型。'},
-  sankey: { title:'能量流桑基图', caption:'功率', description:'图表显示光伏、电网、储能和负载之间的功率流向。', graph:pdSankeyData },
+  sankey: {title:'实时能量流桑基图',description:'可查看当前光伏、储能、电网和负载之间的功率流向。',plantChart:true},
+  'power-day': {title:'日内发用电曲线',description:'可比较逐小时的光伏发电与负载用电功率。',plantChart:true,dayChart:true},
+  'storage-day': {title:'储能充放电图',description:'可查看逐小时的电池电量和充放电量。',plantChart:true,dayChart:true},
+  'revenue-week': {title:'近七天收益柱状图',description:'可比较每日收益，图中会突出最高值。',plantChart:true},
   pv: { title:'光功率折线图', caption:'最近 90 天 · 日均光伏功率 · kW · 历史仿真', description:'图表显示最近 90 天的日均光伏功率，单位为 kW。', graph:pdPvLineData }
 };
 function pdChartCards(station){
   const id = pdSelectedChart(station.pid);
   const chart = PD_CHARTS[id];
-  if (!chart) return '';
-  return '<section class="pd-sec pd-sankey" id="pd-' + id + '" data-plant-chart="' + id + '"><header><div class="t">' + chart.title + '</div>' +
+  if (!Object.hasOwn(PD_CHARTS, id)) return '';
+  return '<section class="pd-sec pd-sankey' + (chart.plantChart ? ' pd-chart-card' : '') + '" id="pd-' + id + '" data-plant-chart="' + id + '"><header><div class="t">' + chart.title + '</div>' +
     '<button type="button" onclick="removePlantChart(this)">移除</button></header>' +
     '<p class="pd-sankey-caption"></p><div class="pd-sankey-body"></div></section>';
 }
@@ -543,10 +498,14 @@ function refreshPlantCharts(p){
       continue;
     }
     const stale = p && SIMSTATE && Date.now() - SIMSTATE.ts > 15000;
-    const caption = card.dataset.plantChart === 'pv' ? chart.caption : chart.caption + ' · kW · ' + (stale ? '最后快照' : '仿真数据');
     const body = card.querySelector('.pd-sankey-body');
-    const graph = chart.graph(p);
-    card.querySelector('.pd-sankey-caption').textContent = caption;
+    const caption = card.querySelector('.pd-sankey-caption');
+    const pid = stations[pdIdx]?.pid;
+    caption.hidden = !!chart.plantChart;
+    caption.textContent = chart.caption || '';
+    const graph = chart.plantChart
+      ? (globalThis.PlantCharts?.render(card.dataset.plantChart, { pid, plant:p, day:pdChartSelection(pid).day, stale, refresh:refreshPlantDetail }) || '<p class="pd-sankey-empty">正在加载图表组件…</p>')
+      : chart.graph(p);
     if (body.dataset.graph !== graph) {
       body.innerHTML = graph;
       body.dataset.graph = graph;
@@ -566,36 +525,42 @@ function removePlantChart(button){
 function showPlantChart(pid, id){
   const index = stations.findIndex(station => station.pid === pid);
   if (index === -1) { toast('当前电站列表里找不到该电站'); return; }
-  if (pdSelectedChart(pid) !== id) { toast('图表已移除，可在对话中重新添加'); return; }
+  if (pdSelectedChart(pid) !== id) { toast('这张图已被替换或移除，可在对话中重新显示'); return; }
   closeXY();
   go('home');
   openPlantDetail(index);
   document.getElementById('pd-' + id)?.scrollIntoView({block:'center'});
 }
 function handlePlantChart(q, started){
-  if (!/添加|增加|加个|加一个|加一张|新增|生成|做一个/.test(q)) return false;
-  const id = /运营分析|运营报告卡片/.test(q) ? 'operations' : /桑基图/.test(q) ? 'sankey' : /(?:光功率|光伏(?:发电)?功率).{0,8}(?:折线图|曲线图|曲线)/.test(q) ? 'pv' : '';
+  const id = globalThis.PlantCharts?.match(q);
   if (!id) return false;
   const chart = PD_CHARTS[id];
-  if (/不要|别加|取消|移除|删除/.test(q)) return false;
   const available = stations.filter(station => station.pid != null);
   const named = available.filter(station => q.includes(station.name));
   const matches = named.length ? named : available.filter(station => {
     const alias = station.name.replace(/仿真电站$|光储电站$|电站$/,'');
     return alias.length >= 2 && q.includes(alias);
   });
-  if (matches.length !== 1) {
-    const names = (matches.length ? matches : available).map(station => station.name);
+  const contextual = available.find(station => station.name === xyScope) ||
+    available.find(station => station === stations[pdIdx]) || (available.length === 1 ? available[0] : null);
+  const station = matches.length === 1 ? matches[0] : matches.length === 0 ? contextual : null;
+  if (!station) {
+    const names = (matches.length ? matches : available).map(item => item.name);
     const message = names.length ? '请指定一个电站。可选：' + names.join('、') + '。' : '当前还没有可用的电站，请等仿真台发布电站数据后再试。';
     showAnswerTime(addMsg('ai', message), started);
     return true;
   }
-  const station = matches[0];
-  const previous = pdSelectedChart(station.pid);
-  try { localStorage.setItem(PD_CHART_KEY + station.pid, id); }
+  const day = chart.dayChart ? PlantCharts.resolveDay(q, pdPlantOf(station)) : '';
+  if (day === null) {
+    showAnswerTime(addMsg('ai', '请提供有效的查询日期，格式为 YYYY-MM-DD。'), started);
+    return true;
+  }
+  const previous = pdChartSelection(station.pid);
+  const same = previous.id === id && (previous.day || '') === day;
+  try { localStorage.setItem(PD_CHART_KEY + station.pid, day ? JSON.stringify({ id, day }) : id); }
   catch { addMsg('ai', '当前浏览器无法保存图表设置，请检查浏览器存储权限。'); return true; }
   if (stations[pdIdx]?.pid === station.pid) pdRender();
-  const reply = addMsg('ai', '「' + station.name + '」' + (previous === id ? '已有' : previous ? '已切换为' : '已添加') + chart.title + '。' + chart.description + '设置保存在当前浏览器。');
+  const reply = addMsg('ai', '「' + station.name + '」' + (same ? '已有' : previous.id ? '已切换为' : '已添加') + chart.title + (day ? '（' + day + '）' : '') + '。' + chart.description + '设置保存在当前浏览器。');
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'xy-plant-chart-link';
@@ -622,7 +587,7 @@ function openBillTariff(pid){
   openPlantDetail(index);
   document.getElementById('pd-tariff')?.scrollIntoView({block:'center'});
 }
-function offerBillTariff(question,bill,started,source){
+function offerBillTariff(question,bill,started,source,creditUsage){
   pendingBillTariff = null;
   const stationsNamed = stations.filter(station => station.pid != null && question.includes(station.name));
   const hasStationName = /电站/.test(question);
@@ -638,7 +603,9 @@ function offerBillTariff(question,bill,started,source){
     pendingBillTariff = {pid:station.pid, name:station.name, retail:bill.retail, currency:bill.currency, period:bill.period};
     lines.push('建议将「' + station.name + '」的演示购电电价更新为 **' + billTariffLabel(bill) + '**（含税按量单价，固定费用单独计）。账单币种原样展示，配置保存在当前浏览器。是否更新？回复「是」或「否」。');
   }
-  showAnswerTime(addMsg('ai',lines.join('\n\n')),started);
+  const row = addMsg('ai',lines.join('\n\n'));
+  showAnswerTime(row,started);
+  globalThis.SolarCredits?.answer(row, creditUsage);
 }
 function confirmBillTariff(question,started){
   if (!pendingBillTariff) return false;
@@ -1428,6 +1395,8 @@ function setGenerating(on){
 async function askLLM(q, imgs){
   const started = performance.now();
   const hasImg = !!(imgs && imgs.length);
+  if (timeLocalAnswer(() => globalThis.StrategyDemo?.handleConfirmation?.(hasImg ? '' : q), started)) return;
+  if (!hasImg && globalThis.SolarCredits?.handleBill?.(q)) return;
   if (!hasImg && q.trim()==='转到人工客服') { globalThis.HumanSupportDemo?.handle(q,imgs); return; }
   if (globalThis.SimpleDesign?.wantsDesign(q)) {
     if (!hasImg && SimpleDesign.handle(q)) return;
@@ -1515,6 +1484,15 @@ function sendRetry(q, imgs){
   document.getElementById('xy-chat').classList.add('on');
   askLLM(q, imgs);
 }
+function sendTextMessage(q){
+  addMsg('user',q);
+  lastAsk=q;
+  return askLLM(q,[]);
+}
+function sendStrategyConfirmation(){
+  if(generating){toast('请等小源回复后再发送确认');return;}
+  return sendTextMessage('确认');
+}
 function sendMsg(){
   if(globalThis.MultimodalDemo?.isPreparing()){toast('正在读取照片或视频，请稍候再发送');return;}
   if (generating) { if (abortCtl) abortCtl.abort(); return; }
@@ -1532,13 +1510,13 @@ function sendMsg(){
   document.getElementById('xy-chat').classList.add('on');
   curLang = detectLang(q || '');
   if (!hasPlan && !imgs.length && q) globalThis.OwnerMemory?.record(q);
-  if (hasPlan) { production.send(q); return; }
-  if (imgs.length) {
-    if(globalThis.MultimodalDemo?.renderUserMedia)MultimodalDemo.renderUserMedia(imgs,q);
-    else addMsgHTML('user', '<div class="bubble-imgs">' + imgs.map(u => '<img src="' + u + '">').join('') + '</div>' + (q ? esc(q) : ''));
-  } else {
-    addMsg('user', q);
+  if (hasPlan) {
+    globalThis.StrategyDemo?.clearConfirmation?.('已收到新的排产计划，请确认新方案。');
+    production.send(q);return;
   }
+  if(!imgs.length)return sendTextMessage(q);
+  if(globalThis.MultimodalDemo?.renderUserMedia)MultimodalDemo.renderUserMedia(imgs,q);
+  else addMsgHTML('user', '<div class="bubble-imgs">' + imgs.map(u => '<img src="' + u + '">').join('') + '</div>' + (q ? esc(q) : ''));
   lastAsk = q || '（图片）';
   askLLM(q, imgs);
 }
@@ -1552,6 +1530,7 @@ function newChat(){
 }
 function resetChat(){
   globalThis.ChatHistory?.save();
+  globalThis.StrategyDemo?.clearConfirmation?.();
   globalThis.AfterSales?.reset();
   globalThis.ProductionStrategy?.clear();
   pendingBillTariff = null;
@@ -1581,6 +1560,7 @@ function go(p){
     t.classList.toggle('active',on);
     t.querySelector('svg').style.color = on ? '#3a7afe' : '#8e8e93';
   });
+  if (p === 'me') void globalThis.SolarCredits?.refresh();
 }
 /* ---------- 悬浮小源球：全页面常驻 + 手机框内拖拽 ---------- */
 (function(){

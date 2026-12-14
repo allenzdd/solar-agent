@@ -10,7 +10,7 @@
   let disabledSiblings = [];
 
   const goals = {
-    backup: '停电备电', life: '电池寿命优先', profit: 'SOC 约束内收益优先', arbitrage: '谷充峰放'
+    backup: '停电备电', holiday: '节假日模式', life: '延长电池寿命', profit: 'SOC 约束内收益优先', arbitrage: '谷充峰放'
   };
   function field(label, name, type, value, attrs = {}) {
     const wrapper = document.createElement('label');
@@ -72,6 +72,7 @@
         fields.append(group);
         field('停电开始（时）','start','number',10,{min:0,max:23,step:1}).dataset.mode = 'backup';
         field('恢复供电（时）','end','number',16,{min:1,max:24,step:1}).dataset.mode = 'backup';
+        field('从明天起放假（天）','holidayDays','number',3,{min:1,max:30,step:1}).dataset.mode = 'holiday';
         const defaults = global.StrategyDemoModel.defaults('profit');
         field('SOC 下限（%）','socMin','number',defaults.min,{min:0,max:100,step:0.1}).dataset.mode = 'profit';
         field('SOC 上限（%）','socMax','number',defaults.max,{min:0,max:100,step:0.1}).dataset.mode = 'profit';
@@ -104,9 +105,10 @@
         if (upper.valueAsNumber - form.elements.namedItem('socMin').valueAsNumber < 5) upper.setCustomValidity(hint);
       }
       const goal = {
-        backup: `明天 ${v('start')}:00 至 ${v('end')}:00 停电，请生成重要负载备用电策略。`,
-        life: '请生成电池寿命优先的充放电策略，减少深充深放。',
-        profit: `请在 SOC ${v('socMin')}%–${v('socMax')}% 约束内，生成收益优先的充放电策略。`,
+        backup: `明天${v('start')}点到${v('end')}点停电，给我多留备用电`,
+        holiday: `明天工厂放假${v('holidayDays')}天`,
+        life: '我想电池寿命长一点，你帮我重新设置下充放电策略。',
+        profit: `储能SOC在${v('socMin')}~${v('socMax')}区间之内收益最优，帮我设置下`,
         arbitrage: '请生成谷充峰放策略，比较低谷充电和高峰放电的节费效果。'
       };
       query = `针对「${v('station')}」，${goal[mode]}`;

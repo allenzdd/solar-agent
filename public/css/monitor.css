@@ -7,16 +7,45 @@
   /* ============ 手机壳 ============ */
   .phone-slot { position:relative; width:393px; height:852px; flex-shrink:0; }
   .phone {
-    width:393px; height:852px; background:var(--page); border-radius:54px;
-    box-shadow:0 0 0 12px #1b1b1f, 0 0 0 14px #333;
+    width:393px; height:852px; background:var(--page); border-radius:32px;
     position:absolute; top:0; left:0; overflow:hidden; transform-origin:top left;
   }
-  /* Clip off-screen drawers without turning the whole phone screen into a scroll container. */
-  .screen { position:absolute; inset:0; border-radius:54px; overflow:clip; background:var(--page); }
-  .dynamic-island {
-    position:absolute; top:12px; left:50%; transform:translateX(-50%);
-    width:122px; height:34px; background:var(--page); border-radius:20px; z-index:200;
+  [data-view=phone] .phone { overflow:visible; }
+  [data-view=phone] .phone::after {
+    content:""; position:absolute; inset:-12px; z-index:1; pointer-events:none;
+    background:url("../images/xiaoyuan-phone-frame.png") center / 100% 100% no-repeat;
   }
+  .phone-cameras { display:none; }
+  @supports (mask-composite: exclude) {
+    /* Let the screen show through where the bitmap's camera details were. */
+    [data-view=phone] .phone::after {
+      mask:linear-gradient(#000 0 0), linear-gradient(#000 0 0) 50% 25px / 104px 27px no-repeat;
+      mask-composite:exclude;
+    }
+    [data-view=phone] .phone-cameras {
+      display:flex; gap:7.57px; position:absolute; top:16.18px; left:calc(50% - .48px);
+      transform:translateX(-50%); z-index:2; pointer-events:none;
+    }
+    .phone-camera {
+      position:relative; width:22px; height:22px; border-radius:50%;
+      background:radial-gradient(circle at center, #06070a 0 43%, #0c1015 44% 57%, #07090d 58% 64%, #111419 65% 70%, #080a0e 71%);
+      box-shadow:inset 0 0 0 1px #191c21;
+    }
+    .phone-camera::before {
+      content:""; position:absolute; inset:4px; border-radius:50%;
+      background:
+        radial-gradient(circle at 42% 37%, #94a5be 0 6%, #40668f 7% 12%, transparent 13%),
+        radial-gradient(circle at 61% 62%, #35587e 0 7%, #152e4f 8% 18%, transparent 19%),
+        radial-gradient(circle at center, #050810 0 32%, #17212e 33% 46%, #090d15 47% 63%, transparent 64%);
+    }
+    .phone-camera.sensor {
+      background:radial-gradient(circle at center, #060708 0 51%, #0a0c0f 52% 63%, #111318 64% 71%, #08090b 72%);
+    }
+    .phone-camera.sensor::before { content:none; }
+  }
+  /* Clip off-screen drawers without turning the whole phone screen into a scroll container. */
+  .screen { position:absolute; inset:0; border-radius:32px; overflow:clip; background:var(--page); }
+  [data-view=phone] .screen { isolation:isolate; }
   /* Share one header color across the station status bar, toolbar and hero. */
   .screen { --pd-header:#202f45; }
   :root[data-theme="light"] .screen { --pd-header:#d6eafa; }
@@ -33,8 +62,6 @@
   .app-control-dialog { width:100%;padding:20px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--text);font-size:14px; }
   .app-control-dialog h3 { margin:0 0 14px;font-size:18px; }.app-control-dialog label { display:block;line-height:1.7; }.app-control-dialog input { display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--page);color:var(--text);font:inherit; }.app-control-dialog p { font-size:12px;line-height:1.6;color:var(--text-secondary); }.app-control-dialog form,.app-control-dialog>div { display:flex;gap:10px;margin-top:16px; }.app-control-dialog button { flex:1;padding:10px;border:1px solid var(--border);border-radius:20px;background:var(--raised);color:var(--text);font:inherit;cursor:pointer; }.app-control-dialog button[type=submit] { background:#176aff;color:#fff; }
   .screen:has(#xiaoyuan.open) .statusbar { background:var(--page); }
-  .screen:has(#xiaoyuan.open) .dynamic-island,
-  .screen:has(#plant-detail.show) .dynamic-island { z-index:351; }
   /* ============ 页面结构 ============ */
   .page { position:absolute; top:54px; left:0; right:0; bottom:83px; overflow-y:auto; overflow-x:hidden; display:none; scrollbar-width:none; }
   .page::-webkit-scrollbar { display:none; }

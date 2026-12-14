@@ -1,0 +1,69 @@
+.credit-card { border: 1px solid var(--border); }
+.credit-card [hidden] { display: none !important; }
+.credit-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 12px; }
+.credit-card h2, .credit-card h3, .credit-card p, .credit-card dl, .credit-card dd { margin: 0; }
+.credit-card h2, .credit-card h3 { font-size: 16px; }
+.credit-card-meta { color: var(--text-secondary); font-size: 12px; }
+.credit-card-total { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.credit-card-total strong { color: var(--text); font-size: 34px; line-height: 1.2; letter-spacing: -.035em; }
+.credit-card progress { display: block; width: 100%; height: 7px; margin: 10px 0 12px; border: 0; border-radius: 999px; overflow: hidden; appearance: none; background: var(--selected); color: var(--accent-text); }
+.credit-card progress::-webkit-progress-bar { background: var(--selected); }
+.credit-card progress::-webkit-progress-value { background: currentColor; border-radius: 999px; }
+.credit-card progress::-moz-progress-bar { background: currentColor; border-radius: 999px; }
+.credit-card.credits-exhausted progress { color: var(--amber); }
+.credit-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.credit-card dd { margin-top: 2px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.credit-card .credit-card-footer { border-top: 1px solid var(--divider); padding-top: 9px; margin-top: 10px; }
+.credit-card .credit-card-status:not(:empty) { margin-top: 8px; }
+.credit-card .credit-card-near { margin-top: 9px; color: var(--amber); }
+.credit-notice { margin-top: 12px; padding: 13px; border-radius: 13px; background: var(--warning-bg); }
+.credit-notice h3 { color: var(--amber); }
+.credit-notice p { margin-top: 6px; font-size: 13px; color: var(--text-body); line-height: 1.55; }
+.credit-notice button { width: 100%; min-height: 44px; margin-top: 10px; padding: 8px; border: 0; border-radius: 10px; background: var(--action); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.credit-card .credit-continued { margin-top: 10px; color: var(--green); font-size: 13px; }
+.xy-credit-usage { display: block; color: var(--text-secondary); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.credit-bill-entry { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; margin-top: 8px; padding: 0; border: 0; border-top: 1px solid var(--divider); color: var(--accent-text); background: transparent; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.ai-bill-dialog { position: absolute; z-index: 9500; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: rgba(0,0,0,.52); overflow: hidden; }
+.ai-bill-dialog[open] { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
+.ai-bill-panel { display: flex; flex-direction: column; box-sizing: border-box; width: min(440px,100%); max-height: 100%; min-height: 0; overflow: hidden; padding: 16px; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: var(--card); }
+.ai-bill-panel > :is(header,label) { flex: none; }
+.ai-bill-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ai-bill-dialog-head h2 { margin: 0; font-size: 16px; }
+.ai-bill-dialog-head p, .ai-bill-head p { margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
+.ai-bill-dialog button, .ai-bill-dialog select { min-height: 42px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--raised); color: var(--text); font: inherit; }
+.ai-bill-dialog button { cursor: pointer; }
+.ai-bill-month-picker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; color: var(--text-secondary); font-size: 13px; }
+.ai-bill-month-picker[hidden] { display: none; }
+.ai-bill-result { overflow: auto; min-height: 0; overscroll-behavior: contain; font-size: 14px; }
+.ai-bill-result > button { margin-top: 10px; }
+.ai-monthly-bill { padding: 14px; border: 1px solid var(--border); border-radius: 13px; color: var(--text); background: var(--card); line-height: 1.5; }
+.ai-bill-result .ai-monthly-bill { background: var(--panel); }
+.ai-monthly-bill :is(h3,p,dl,dd) { margin: 0; }
+.ai-bill-head { margin-bottom: 10px; }
+.ai-bill-head h3 { font-size: 16px; }
+.ai-monthly-bill .ai-bill-total { color: var(--text-secondary); font-size: 13px; }
+.ai-bill-total strong { display: block; color: var(--text); font-size: 27px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ai-monthly-bill .ai-bill-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; padding-top: 10px; margin-top: 9px; border-top: 1px solid var(--divider); }
+.ai-bill-metrics dt { color: var(--text-secondary); font-size: 12px; }
+.ai-bill-metrics dd { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.ai-monthly-bill .ai-bill-note { color: var(--text-secondary); font-size: 12px; }
+.ai-monthly-bill .ai-bill-note:not(:first-child) { margin-top: 8px; }
+.ai-bill-task-list { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 0; padding: 0; list-style: none; }
+#xy-chat .bubble:has(> .ai-monthly-bill) { padding: 0; background: transparent; }
+.ai-bill-value { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider); }
+.ai-bill-value h4 { margin: 0 0 6px; font-size: 15px; }
+.ai-bill-value .ai-bill-value-metrics { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; }
+.ai-monthly-bill .ai-bill-value-metrics > div { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 0; font-size: 12px; }
+.ai-bill-value-metrics dd { color: var(--text-secondary); }
+.ai-bill-value-details { margin-top: 5px; color: var(--text-secondary); font-size: 12px; }
+.ai-bill-value-details summary { display: list-item; padding: 6px 0; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.ai-bill-value-details p + p { margin-top: 4px; }
+.ai-bill-value-details ul { margin: 0; padding-left: 18px; }
+.ai-bill-usage h4 { margin: 0 0 6px; font-size: 15px; }
+.ai-bill-usage .ai-bill-demo-label { margin-bottom: 7px; color: var(--amber); font-size: 12px; font-weight: 600; }
+.ai-bill-usage-details { margin-top: 9px; }
+.ai-bill-usage-details .ai-bill-usage-list { padding: 0; list-style: none; }
+.ai-bill-usage-list li { padding: 6px 0; border-top: 1px solid var(--divider); }
+.ai-bill-usage-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.ai-bill-usage-row strong { color: var(--text); }
+.ai-bill-usage-list li p { margin-top: 2px; }

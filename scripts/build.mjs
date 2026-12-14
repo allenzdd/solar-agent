@@ -50,7 +50,9 @@ const querySource=fs.readFileSync(path.join(root,'server/workspace-query.mjs'),'
 const queryBundle='const {queryWorkspace,workspaceTool}=(()=>{\n'+healthReport+'\n'+querySource.replace("import { plantHealthReport } from './health-report.mjs';",'')+'\nreturn {queryWorkspace,workspaceTool};})();\n';
 const targetSoc=fs.readFileSync(path.join(root,'server/target-soc.mjs'),'utf8').replaceAll('export ','');
 const seasonalShade=fs.readFileSync(path.join(root,'server/seasonal-shade.mjs'),'utf8').replaceAll('export ','');
-const agentLoop=fs.readFileSync(path.join(root,'server/agent-loop.mjs'),'utf8').replaceAll('export ','');
+const credits=fs.readFileSync(path.join(root,'server/credits.mjs'),'utf8').replaceAll('export ','');
+const withoutCreditImport = source => source.replace(/^import \{ [^\n]+ \} from '\.\/credits\.mjs';\r?\n/gm, '');
+const agentLoop=withoutCreditImport(fs.readFileSync(path.join(root,'server/agent-loop.mjs'),'utf8')).replaceAll('export ','');
 const afterSales=fs.readFileSync(path.join(root,'server/after-sales.mjs'),'utf8').replaceAll('export ','');
 const stationData=fs.readFileSync(path.join(root,'server/station-data.mjs'),'utf8').replace("import {queryWorkspace,workspaceTool} from './workspace-query.mjs';",'').replace("import { afterSalesTools,lookupAfterSales } from './after-sales.mjs';",'').replaceAll('export ','');
 const api=fs.readFileSync(path.join(root,'server/api.mjs'),'utf8').replace("import {queryWorkspace,workspaceTool} from './workspace-query.mjs';",'').replace("import {createManagerSessions} from './manager-auth.mjs';",'').replace("import {analyzeMedia} from './vision.mjs';",'').replace("import {runAgentLoop} from './agent-loop.mjs';",'').replace("import {stationTools,createStationToolExecutor} from './station-data.mjs';",'').replace('export function createApi','function createApi');
@@ -64,12 +66,15 @@ const inverterDrill=fs.readFileSync(path.join(root,'server/inverter-drill.mjs'),
 const managerAuth = fs.readFileSync(path.join(root,'server/manager-auth.mjs'),'utf8').replaceAll('export function ', 'function ');
 const workspace = fs.readFileSync(path.join(root, 'server/workspace.mjs'), 'utf8').replace("import { applyInverterDrill } from './inverter-drill.mjs';", '').replace("import { createManagerSessions } from './manager-auth.mjs';", '').replace("import { evaluateReminders, reminderFeed, setReminderScenario, resetReminders } from './reminders.mjs';", '').replace("import { renderMonthlyReport } from './report.mjs';", '').replace("import { enrichEnergySnapshot } from './energy.mjs';", '').replace("import { handleStationData } from './station-data.mjs';",'').replace("import { intentEventFor,applySeasonalShade } from './seasonal-shade.mjs';",'').replace("import { savedTargetSoc,projectTargetSoc } from './target-soc.mjs';",'').replace("import { handleAfterSales } from './after-sales.mjs';",'').replaceAll('export function ', 'function ');
 const worker = fs.readFileSync(path.join(root, 'worker/index.js'), 'utf8').replace("import { createApi } from '../server/api.mjs';", '').replace("import { createWorkspaceApi, createR2WorkspaceStore } from '../server/workspace.mjs';", '');
-if (/^\s*import\s/m.test(api + workspace + worker + agentLoop + stationData)) throw new Error('Add new server dependencies to the build bundler before using imports');
+const sharedApi = withoutCreditImport(api);
+const shellyDevices = fs.readFileSync(path.join(root,'server/shelly-devices.mjs'),'utf8').replace('export async function','async function');
+const sharedWorkspace = shellyDevices + '\n' + withoutCreditImport(workspace).replace("import { handleShellyDevices } from './shelly-devices.mjs';", '');
+if (/^\s*import\s/m.test(sharedApi + sharedWorkspace + worker + agentLoop + stationData)) throw new Error('Add new server dependencies to the build bundler before using imports');
 // Only remove this checkout's generated dist directory, never source or neighboring paths.
 if (path.dirname(output) !== root || path.basename(output) !== 'dist') throw new Error('Invalid build output path');
 fs.rmSync(output, { recursive: true, force: true });
 fs.mkdirSync(path.join(output, 'server'), { recursive: true });
 fs.mkdirSync(path.join(output, '.openai'), { recursive: true });
-fs.writeFileSync(path.join(output, 'server/index.js'), 'const ASSETS = ' + JSON.stringify(assets) + ';\n' + inverterDrill + '\n' + inverterRiskSource + reminders + '\n' + report + '\n' + energy + '\n' + targetSoc + '\n' + seasonalShade + '\n' + queryBundle + afterSales + '\n' + stationData + '\n' + agentLoop + '\n' + indicatorGuide + '\n' + vision + '\n' + api + '\n' + managerAuth + '\n' + workspace + '\n' + worker);
+fs.writeFileSync(path.join(output, 'server/index.js'), 'const ASSETS = ' + JSON.stringify(assets) + ';\n' + inverterDrill + '\n' + inverterRiskSource + reminders + '\n' + report + '\n' + energy + '\n' + targetSoc + '\n' + seasonalShade + '\n' + queryBundle + afterSales + '\n' + stationData + '\n' + credits + '\n' + agentLoop + '\n' + indicatorGuide + '\n' + vision + '\n' + sharedApi + '\n' + managerAuth + '\n' + sharedWorkspace + '\n' + worker);
 fs.copyFileSync(path.join(root, '.openai/hosting.json'), path.join(output, '.openai/hosting.json'));
 console.log('Built Worker with shared API and ' + Object.keys(assets).length + ' public assets');

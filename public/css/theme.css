@@ -86,7 +86,6 @@ html body { color:var(--text-body); background:var(--canvas); }
 /* Keep white foregrounds on brand-colored actions in both themes. */
 :root .msg.user .bubble, :root .btn.primary, :root .xy-tool.send, :root .nbadge, :root .sw-del,
 :root .intro-btn-primary, :root .sim-logo, :root .pm-save, :root .soc-save { color:#fff; }
-:root .dynamic-island { background:#101216; }
 :root[data-theme="light"] .screen svg[stroke="#fff"] { stroke:var(--text); }
 :root[data-theme="light"] .statusbar svg[fill="#fff"],
 :root[data-theme="light"] .screen .more-grid svg[fill="#fff"] { fill:var(--text); }

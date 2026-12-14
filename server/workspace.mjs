@@ -7,6 +7,8 @@ import { handleStationData } from './station-data.mjs';
 import { intentEventFor,applySeasonalShade } from './seasonal-shade.mjs';
 import { savedTargetSoc,projectTargetSoc } from './target-soc.mjs';
 import { handleAfterSales } from './after-sales.mjs';
+import { readCreditBill, readCredits, recordCreditBillClosure, setDemoCredits } from './credits.mjs';
+import { handleShellyDevices } from './shelly-devices.mjs';
 // Shared workspace API. Store implementations provide atomic read/update operations.
 function dailyPvTrend(history, plantId) {
   const days = new Map();
@@ -52,13 +54,26 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
     if (!owner || document.lease?.owner !== owner || document.lease.expiresAt < now()) throw fail(409, '运行权已失效，请重新登录或接管运行');
   }
   return async function workspace(request, env = {}) {
-    const path = new URL(request.url).pathname, method = request.method;
+    const url = new URL(request.url), path = url.pathname, method = request.method;
     try {
       if (!store) throw fail(503, '共享存储尚未配置');
       const bearerManager=authorized(request,env.MANAGER_TOKEN);
       const cookieManager=!bearerManager && await managerSessions.valid(request,env.MANAGER_TOKEN);
       const manager=bearerManager||cookieManager, control=manager||authorized(request,env.APP_CONTROL_TOKEN);
       if(cookieManager && !['GET','HEAD'].includes(method) && !managerSessions.sameOrigin(request)) throw fail(403,'请从本站管理页面操作');
+      if (path.startsWith('/api/workspace/shelly/')) return await handleShellyDevices(request, { store, now, manager, readBody, json, fail });
+      if (path === '/api/workspace/credits/bill') {
+        if (method !== 'GET') return Response.json({ error: { message: '仅支持 GET' } }, { status: 405, headers: { Allow: 'GET' } });
+        return json(await readCreditBill(store, now, url.searchParams.get('month') ?? 'current'));
+      }
+      if (path === '/api/workspace/credits') {
+        if (method === 'GET') return json(await readCredits(store, now));
+        if (method !== 'POST') return Response.json({ error: { message: '仅支持 GET 或 POST' } }, { status: 405, headers: { Allow: 'GET, POST' } });
+        if (!manager) throw fail(401, '请先登录管理端');
+        const { action } = await readBody(request, 2048);
+        if (!['exceed', 'reset'].includes(action)) throw fail(400, '不支持的积分演示操作');
+        return json(await setDemoCredits(store, action, now));
+      }
       if(path.startsWith('/api/workspace/service/'))return handleAfterSales(request,now());
       if(path.startsWith('/api/workspace/data/'))return handleStationData(request,store,{now:now(),manager});
       if(path==='/api/workspace/intent-event'){
@@ -188,12 +203,36 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
         if (!control) throw fail(401, '需要 APP 控制口令');
         const input = await readBody(request, 16000);
         if(input.type==='speed' && Number(input.value)!==1)throw fail(400,'日常仿真固定为实时 1×，请在管理面触发特殊演练');
-        if (!input || !['soc', 'start', 'speed', 'config', 'power', 'delete','strategy','target-soc'].includes(input.type) || typeof input.id !== 'string' || !/^[\w-]{1,100}$/.test(input.id)) throw fail(400, '控制指令无效');
+        if (!input || !['soc', 'start', 'speed', 'config', 'power', 'delete','strategy','backup-strategy','holiday-strategy','target-soc','weather-reserve'].includes(input.type) || typeof input.id !== 'string' || !/^[\w-]{1,100}$/.test(input.id)) throw fail(400, '控制指令无效');
+        if(input.type==='weather-reserve'&&(typeof input.reminderId!=='string'||input.reminderId.replace(/[^\w-]/g,'-')!==input.id||
+          typeof input.plantId!=='string'))throw fail(400,'备电提醒编号无效');
         if(input.type==='target-soc'&&(typeof input.plantId!=='string'||!Number.isInteger(input.target)||input.target<0||input.target>100||!['stop','charge','discharge'].includes(input.direction)))throw fail(400,'目标SOC或充放电方式无效');
         if(input.type==='strategy'){
           if(typeof input.plantId!=='string'||typeof input.planId!=='string'||!/^[\w-]{1,100}$/.test(input.planId))throw fail(400,'策略电站或方案编号无效');
           if(input.cancel!==undefined&&input.cancel!==true)throw fail(400,'撤销参数无效');
           if(!input.cancel&&(!Number.isFinite(input.min)||!Number.isFinite(input.max)||input.min<0||input.max>100||input.max-input.min<5||!Array.isArray(input.rows)||input.rows.length!==24||input.rows.some((r,i)=>r?.hour!==i||!Number.isFinite(r.batKw))))throw fail(400,'策略需包含有效SOC边界和24小时调度');
+        }
+        if(input.type==='backup-strategy'){
+          const b=input.backup;
+          if(typeof input.plantId!=='string'||typeof input.planId!=='string'||!/^[\w-]{1,100}$/.test(input.planId)||
+             typeof b?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||
+             !Number.isInteger(b.start)||!Number.isInteger(b.end)||b.start<0||b.start>=b.end||b.end>24||
+             !Number.isFinite(b.reserveKwh)||b.reserveKwh<=0||
+             !Number.isFinite(b.criticalKw)||b.criticalKw<=0||b.criticalKw>100000)
+            throw fail(400,'备电策略需包含有效的电站、备用电量和停电时段');
+        }
+        if(input.type==='holiday-strategy'){
+          if(typeof input.plantId!=='string'||typeof input.planId!=='string'||!/^[\w-]{1,100}$/.test(input.planId)||
+             input.cancel!==undefined&&input.cancel!==true)throw fail(400,'节假日模式需包含有效电站和方案编号');
+          if(!input.cancel){
+            const h=input.holiday;
+            const utc=typeof h?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)?Date.parse(h.date+'T00:00:00Z'):NaN;
+            if(!Number.isFinite(utc)||new Date(utc).toISOString().slice(0,10)!==h.date||
+               !Number.isInteger(h.days)||h.days<1||h.days>30||
+               !Number.isFinite(h.reserveKwh)||h.reserveKwh<=0||
+               !Number.isFinite(h.normalReserveKwh)||h.normalReserveKwh<h.reserveKwh)
+              throw fail(400,'节假日模式需包含有效日期、天数和备电估算');
+          }
         }
         if (input.type === 'config' && (!input.patch || typeof input.patch !== 'object' || Array.isArray(input.patch))) throw fail(400, '参数格式无效');
         let command;
@@ -217,6 +256,28 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
           if(input.type==='strategy'){
             const plant=document.config?.find(p=>p.id===input.plantId);if(!plant)throw fail(404,'目标电站不存在');
             if(!input.cancel&&(!Number.isFinite(plant.batKw)||plant.batKw<=0||input.rows.some(r=>Math.abs(r.batKw)>plant.batKw+.001)))throw fail(400,'策略功率超过电站储能额定功率');
+          }
+          if(input.type==='holiday-strategy'){
+            const plant=document.config?.find(p=>p.id===input.plantId);
+            if(!plant)throw fail(404,'目标电站不存在');
+            if(document.snapshot?.time?.holidayStrategyVersion!==1)throw fail(409,'请刷新仿真管理端，再确认节假日模式');
+            if(!input.cancel&&!(plant.batKw>0))throw fail(400,'目标电站没有可用储能');
+          }
+          if(input.type==='backup-strategy'){
+            const plant=document.config?.find(p=>p.id===input.plantId);
+            if(!plant)throw fail(404,'目标电站不存在');
+            if(!(plant.batKw>0))throw fail(400,'目标电站没有可用储能');
+            if(document.snapshot?.time?.backupStrategyVersion!==1)throw fail(409,'请刷新仿真管理端到最新版本后，再重新确认备电策略');
+          }
+          if(input.type==='weather-reserve'){
+            const {snapshot}=document;
+            if(snapshot?.time?.weatherReserveVersion!==1||now()-snapshot.ts>30000)
+              throw fail(409,'仿真管理端未同步，请刷新后重新发起备电演练');
+            const event=document.assistant?.events.find(e=>e.id===input.reminderId&&e.plantId===input.plantId&&e.type==='weather-backup');
+            const utc=snapshot.time.utc;
+            if(event?.status!=='active'||!Number.isFinite(event.backup?.riskAt)||utc<event.simUtc||utc>=event.backup.riskAt)
+              throw fail(409,'这条备电建议已结束，请重新发起演练');
+            input.backup=event.backup;
           }
           if (document.commands.length >= 100) throw fail(429, '控制队列已满，请稍后重试');
           command = { ...input, ts: Math.max(now(), ...document.commands.map(c => c.ts + 1)), createdAt: now(), expiresAt: now() + 30000, status: 'pending' };
@@ -242,7 +303,13 @@ export function createWorkspaceApi(store, { now = Date.now } = {}) {
         await store.update('workspace', current => {
           const document = current || fresh(); lease(document, input.owner);
           const command = document.commands.find(c => c.id === match[1]); if (!command) throw fail(404, '指令不存在');
-          if (command.status === 'pending') { command.status = 'done'; command.ok = input.ok === true; command.msg = String(input.msg || '').slice(0, 500); command.completedAt = now(); }
+          if (command.status === 'pending') {
+            command.status = 'done';
+            command.ok = input.ok === true;
+            command.msg = String(input.msg || '').slice(0, 500);
+            command.completedAt = now();
+            recordCreditBillClosure(document, command);
+          }
           return document;
         });
         return json({ ok: true });

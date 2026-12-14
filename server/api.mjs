@@ -3,6 +3,47 @@ import {createManagerSessions} from './manager-auth.mjs';
 import {analyzeMedia} from './vision.mjs';
 import {runAgentLoop} from './agent-loop.mjs';
 import {stationTools,createStationToolExecutor} from './station-data.mjs';
+import { creditTokenCount, settleCredits } from './credits.mjs';
+
+function meterCompletionStream(body, settle) {
+  const decoder = new TextDecoder(), encoder = new TextEncoder();
+  let buffer = '', tokens = null, finish, hasContent = false, failed = false, ended = false;
+  async function forward(block, output) {
+    const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+    if (data === '[DONE]' && !ended) {
+      ended = true;
+      if (!failed && hasContent && finish === 'stop') {
+        const creditUsage = await settle(tokens);
+        output.enqueue(encoder.encode('data: ' + JSON.stringify({ creditUsage }) + '\n\n'));
+      }
+    } else if (data && !ended) {
+      try {
+        const payload = JSON.parse(data);
+        if (payload.usage != null) tokens = creditTokenCount(payload.usage);
+        const choice = payload.choices?.[0];
+        if (choice?.finish_reason) finish = choice.finish_reason;
+        if (choice?.delta?.content?.trim()) hasContent = true;
+        if (payload.error) failed = true;
+      } catch { failed = true; }
+    }
+    output.enqueue(encoder.encode(block + '\n\n'));
+  }
+  return body.pipeThrough(new TransformStream({
+    async transform(chunk, output) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const block = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        await forward(block, output);
+      }
+    },
+    async flush(output) {
+      buffer += decoder.decode();
+      if (buffer.trim()) await forward(buffer, output);
+    },
+  }));
+}
 // Shared API for Node.js and the hosted Worker; no runtime-specific dependencies.
 const welcomeQuestions = [
   [
@@ -84,8 +125,21 @@ export function createApi({ fetchImpl = (...args) => fetch(...args), now = Date.
     if (++quota.count > integer(env.CHAT_RATE_LIMIT, 12, 1, 1000)) return error('请求过于频繁，请稍后重试', 429, 'rate_limited', { 'Retry-After': String(Math.ceil((quota.until - timestamp) / 1000)) });
     try {
       const input = await readBody(request, 12000000);
-      if(url.pathname==='/api/vision')return reply(await analyzeMedia(input,env,fetchImpl,request.signal));
+      if (url.pathname === '/api/vision') {
+        let usage;
+        const result = await analyzeMedia(input, env, fetchImpl, request.signal, value => { usage = value ?? null; });
+        const creditUsage = result.source !== 'unavailable' && usage !== undefined
+          ? await settleCredits(workspaceStore, creditTokenCount(usage), now, request.signal, 'vision')
+          : undefined;
+        return reply({ ...result, ...(creditUsage ? { creditUsage } : {}) });
+      }
       let messages = validateMessages(input);
+      const connectionProbe = input.stream === false && input.max_tokens === 32 && messages.length === 1
+        && messages[0].role === 'user' && messages[0].content === '请只回复：连接成功';
+      const usageKind = ['skill', 'report'].includes(input.usageKind) ? input.usageKind : 'question';
+      const settleUsage = workspaceStore && !connectionProbe
+        ? (tokens, signal = request.signal) => settleCredits(workspaceStore, tokens, now, signal, usageKind)
+        : undefined;
       const base = new URL(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com');
       if (base.protocol !== 'https:' || base.username || base.password) throw new Error('Invalid upstream URL');
       let trace=[];
@@ -101,11 +155,11 @@ export function createApi({ fetchImpl = (...args) => fetch(...args), now = Date.
           messages[0].content+='\n你可以根据工具结果继续调用工具补充证据、修正错误，再给出结论；查询无记录或未接入的数据必须明确说明。问题不清楚时可在查询目录后向用户澄清。最多在本次步骤和调用预算内完成分析。devices是仿真虚拟设备，不得声称是物理设备；weather.available=false表示未接天气实测和预报。';
           const execute=createStationToolExecutor(workspaceStore,{now:timestamp,manager,origin:url.origin});
           return await runAgentLoop({
-            messages,tools:stationTools,execute,signal:agentSignal,stream:input.stream===true,
+            messages,tools:stationTools,execute,signal:agentSignal,settleUsage,stream:input.stream===true,
             maxSteps:integer(env.AGENT_MAX_STEPS,8,2,16),maxCalls:integer(env.AGENT_MAX_TOOL_CALLS,24,1,60),maxTokens:integer(input.max_tokens,4096,1,4096),
             call:(payload,signal)=>fetchImpl(base.href.replace(/\/$/,'')+'/chat/completions',{
               method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.DEEPSEEK_API_KEY},
-              body:JSON.stringify({model,thinking:{type:'disabled'},...payload}),
+              body:JSON.stringify({model,thinking:{type:'disabled'},...payload,...(payload.stream&&settleUsage?{stream_options:{include_usage:true}}:{})}),
               signal:AbortSignal.any([signal,AbortSignal.timeout(integer(env.CHAT_TIMEOUT_MS,120000,1000,300000))])
             })
           });
@@ -113,7 +167,7 @@ export function createApi({ fetchImpl = (...args) => fetch(...args), now = Date.
       }
       const upstream = await fetchImpl(base.href.replace(/\/$/, '') + '/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.DEEPSEEK_API_KEY },
-        body: JSON.stringify({ model, messages, stream: input.stream === true, max_tokens: integer(input.max_tokens, trace.length ? 4096 : 2048, 1, 4096), thinking: { type: 'disabled' } }),
+        body: JSON.stringify({ model, messages, stream: input.stream === true, max_tokens: integer(input.max_tokens, trace.length ? 4096 : 2048, 1, 4096), thinking: { type: 'disabled' }, ...(input.stream === true && settleUsage ? { stream_options: { include_usage: true } } : {}) }),
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(integer(env.CHAT_TIMEOUT_MS, 120000, 1000, 300000))]),
       });
       if (!upstream.ok) {
@@ -121,7 +175,16 @@ export function createApi({ fetchImpl = (...args) => fetch(...args), now = Date.
         await upstream.body?.cancel();
         return error(messages[upstream.status] || '模型服务暂时不可用，请稍后重试', upstream.status >= 500 ? 502 : upstream.status, 'upstream_error');
       }
-      return new Response(upstream.body, { headers: {
+      if (input.stream !== true && settleUsage) {
+        const payload = await upstream.json();
+        const choice = payload.choices?.[0];
+        const creditUsage = !payload.error && choice?.finish_reason === 'stop' && choice.message?.content?.trim()
+          ? await settleUsage(creditTokenCount(payload.usage)) : undefined;
+        return reply({ ...payload, ...(creditUsage ? { creditUsage } : {}) }, 200, { 'X-Solar-Data-Source': 'conversation' });
+      }
+      const body = input.stream === true && upstream.body && settleUsage
+        ? meterCompletionStream(upstream.body, settleUsage) : upstream.body;
+      return new Response(body, { headers: {
         'Content-Type': input.stream === true ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8',
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no', 'X-Solar-Data-Source':trace.length?'server-query':'conversation',
       } });

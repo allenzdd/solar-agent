@@ -160,17 +160,26 @@
       add(entry,'div','放电 '+day.discharge+' · '+day.dischargeKwh+' kWh');
       add(entry,'small','日末 SOC '+day.finalSOC+'%');
     }
-    add(box,'small','以排产负荷、演示光伏出力与峰谷电价测算，确认后保存为本浏览器的演示策略。');
-    const apply = add(box,'button','确认应用策略');
+    const status = add(box,'small','点「发送确认」或回复「确认」，将排产策略保存到当前浏览器供演示。');
+    status.setAttribute('role','status');
+    const apply = add(box,'button','发送确认');
     apply.type = 'button';
     apply.className = 'xy-plant-chart-link';
-    apply.onclick = () => {
+    const confirmation = StrategyDemo.registerConfirmation(() => {
       try { localStorage.setItem(KEY+plan.plantId,JSON.stringify(plan)); }
-      catch { toast('当前浏览器无法保存策略'); return; }
+      catch { addMsg('ai','当前浏览器无法保存排产策略，请重试。'); return false; }
       apply.disabled = true;
-      apply.textContent = '已应用演示策略';
+      apply.hidden = true;
+      status.textContent = '已应用演示策略';
       if (stations[pdIdx]?.pid === plan.plantId) pdRender();
-    };
+      addMsg('ai','收到，排产策略已生效（演示）。');
+      return true;
+    }, reason => {
+      apply.disabled = true;
+      apply.hidden = true;
+      status.textContent = reason;
+    });
+    apply.onclick = () => StrategyDemo.submitConfirmation(confirmation);
     row.querySelector('.bubble').append(box);
     showAnswerTime(row,started);
   }

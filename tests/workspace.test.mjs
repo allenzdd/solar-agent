@@ -14,6 +14,42 @@ function memory() { const data = new Map(); return { async read(key) { return st
 const plant = { id: 'P1', name: '跨设备测试电站', invKw: 100 };
 const snapshot = { v: 3, plants: [plant], time: { utc: 1000 }, agg: {}, alarms: [] };
 
+test('installer-synced Shelly channels are private to a household and confirmation is idempotent', async () => {
+  const store = memory();
+  await store.update('workspace', () => ({ config: [plant, { id: 'P2' }] }));
+  const api = createWorkspaceApi(store, { now: () => 2000 });
+  const call = (route, method, data, token) => api(request('shelly/' + route, method, data, token), env);
+  const admin = env.MANAGER_TOKEN;
+  const dryer = { id: 'dryer:switch:0', label: '地下室', watts: 5, observedAt: 1000, online: true };
+  const pump = { id: 'pump:switch:0', label: '设备间', watts: 680, observedAt: 1001, online: true };
+  assert.equal((await call('P1/inventory', 'PUT', { devices: [dryer] }, env.APP_CONTROL_TOKEN)).status, 401);
+  assert.equal((await call('P1/inventory', 'PUT', { devices: [dryer] }, admin)).status, 200);
+  assert.equal((await call('P2/inventory', 'PUT', { devices: [pump] }, admin)).status, 200);
+  const issue = async id => {
+    const result = await call(id + '/access', 'POST', null, admin);
+    assert.equal(result.status, 201);
+    return (await result.json()).handover.split('.').at(-1);
+  };
+  const key = await issue('P1');
+  await issue('P2');
+  assert.equal((await call('P2', 'GET', null, key)).status, 401);
+  assert.equal((await call('P1', 'GET')).status, 401);
+  const old = await (await call('P1', 'GET', null, key)).json();
+  assert.equal(old.devices[0].watts, 5);
+  assert.deepEqual(old.added, []);
+  const add = { id: dryer.id, type: '烘干机', name: '地下室烘干机' };
+  assert.equal((await call('P1', 'POST', { ...add, id: pump.id }, key)).status, 409);
+  assert.equal((await call('P1', 'POST', add, key)).status, 200);
+  assert.equal((await call('P1', 'POST', { ...add, name: '重复请求' }, key)).status, 200);
+  assert.equal((await call('P1/inventory', 'PUT', { devices: [dryer, pump] }, admin)).status, 200);
+  const updated = await (await call('P1', 'GET', null, key)).json();
+  assert.deepEqual(updated.devices.map(item => item.id), [dryer.id, pump.id]);
+  assert.deepEqual(updated.added.map(item => item.name), [add.name]);
+  const replacement = await issue('P1');
+  assert.equal((await call('P1', 'GET', null, key)).status, 401);
+  assert.equal((await call('P1', 'GET', null, replacement)).status, 200);
+});
+
 test('anonymous readers see shared snapshot, never manager config or control secrets', async () => {
   const api = createWorkspaceApi(memory());
   assert.equal((await api(request('config'), env)).status, 401);

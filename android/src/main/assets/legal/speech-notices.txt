@@ -1,0 +1,14 @@
+The offline Mandarin voice input in Solar Agent uses these components:
+
+Vosk Android 0.3.75 and vosk-model-small-cn-0.22
+Copyright Alpha Cephei, Vosk contributors, and the respective upstream authors.
+Licensed under the Apache License, Version 2.0.
+https://github.com/alphacep/vosk-api
+https://alphacephei.com/vosk/models
+
+Java Native Access (JNA) 5.18.1
+Copyright Timothy Wall and the JNA contributors.
+Used under the Apache License, Version 2.0 license option.
+https://github.com/java-native-access/jna
+
+The license is included as Apache-2.0.txt in this directory.

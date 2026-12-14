@@ -323,6 +323,7 @@ function makePlant(o){
     name: o.name, country: o.country || '中国', city: o.city,
     tz: geo.tz, geo: o.geo || { lat: geo.lat, lng: geo.lng },
     inverterThermal: o.inverterThermal || null, invTemp: 29, strategy:o.strategy||null, targetSoc:o.targetSoc||null,
+    holidayStrategy: o.holidayStrategy || null, weatherReserve: o.weatherReserve || null,
     invKw: invKw, ratio: ratio, batKw: batKw, batHours: batH,
     type: type, mode: mode, tariff: tariff,
     socMin: socMin, socMax: socMax, start: start,
@@ -396,45 +397,69 @@ function simStepPlant(p, dtMin, quiet, atUtc, noSample){
   }
   p.dayKey = lt.dayKey;
 
-  p.pv = pvAcPower(p, utc);
+  const scheduled=p.strategy&&utc>=p.strategy.startsAt&&utc<p.strategy.endsAt?p.strategy:null;
+  const holiday=p.holidayStrategy&&!scheduled?.backup&&utc>=p.holidayStrategy.startsAt&&utc<p.holidayStrategy.endsAt?p.holidayStrategy:null;
+  const strategy=holiday?null:scheduled;
+  const backup=strategy?.backup;
+  const reservePlan=p.weatherReserve;
+  if(!quiet&&reservePlan&&(utc<reservePlan.startsAt||utc>=reservePlan.endsAt)){
+    p.weatherReserve=null;savePlantCfg();
+  }
+  const weather=!backup&&!holiday&&p.batMode==='auto'&&reservePlan&&utc>=reservePlan.startsAt&&utc<reservePlan.endsAt?reservePlan:null;
+  const backupOutage=!!backup&&lt.minOfDay>=backup.start*60;
+  const gridOut=p.gridOut||backupOutage;
+  p.backupOutage=backupOutage;
+  p.pv = backupOutage?0:pvAcPower(p, utc);
   p.invTemp = inverterTemperature(p, utc);
-  const demand = loadAt(p, lt);
-  p.demand = demand;
+  p.demand=loadAt(p,lt);
+  const demand=backupOutage?Math.min(p.demand,backup.criticalKw):p.demand;
 
   const usable = Math.max(1, p.cfg.batKwh) * 0.9;
-  const strategy=p.strategy&&utc>=p.strategy.startsAt&&utc<p.strategy.endsAt?p.strategy:null;
   const socMin = strategy?strategy.min:(p.socMin != null ? p.socMin : 10);
   const socMax = strategy?strategy.max:(p.socMax != null ? p.socMax : 98);
-  const target=!strategy&&Number.isFinite(p.targetSoc?.target)?p.targetSoc:null;
+  const target=!strategy&&!holiday&&Number.isFinite(p.targetSoc?.target)?p.targetSoc:null;
   if(target&&((p.batMode==='charge'&&p.soc>=target.target-1e-8)||(p.batMode==='discharge'&&p.soc<=target.target+1e-8))){p.batMode='idle';p.targetSoc={...target,direction:'stop'};if(!quiet&&globalThis.ManagerBridge)savePlantCfg();}
+  const batteryMode=holiday?'auto':p.batMode;
   const ceiling=target&&p.batMode==='charge'?Math.min(socMax,target.target):socMax;
-  const floor=target&&p.batMode==='discharge'?Math.max(socMin,target.target):socMin;
+  const reserve=!gridOut&&(holiday||weather);
+  const reserveFloor=reserve?Math.min(socMax,socMin+reserve.reserveKwh/(usable*p.cfg.eff)*100):socMin;
+  const floor=target&&p.batMode==='discharge'?Math.max(socMin,target.target):reserveFloor;
   const roomKwh  = Math.max(0, (ceiling - p.soc) / 100 * usable);
   const availKwh = Math.max(0, (p.soc - floor) / 100 * usable);
-  const maxChg = Math.min(p.cfg.batKw, roomKwh / (target?p.cfg.eff:1) / Math.max(dtH, 1e-6));
-  const maxDis = Math.min(p.cfg.batKw, availKwh * (target?p.cfg.eff:1) / Math.max(dtH, 1e-6));
+  const maxChg = Math.min(p.cfg.batKw, roomKwh / (target||backup||holiday||weather?p.cfg.eff:1) / Math.max(dtH, 1e-6));
+  const maxDis = Math.min(p.cfg.batKw, availKwh * (target||holiday||weather?p.cfg.eff:1) / Math.max(dtH, 1e-6));
 
   let chg = 0, dis = 0, imp = 0, exp = 0, shed = 0, curtail = 0;
   const net = p.pv - demand;
 
-  if (!p.gridOut) {
-    if(strategy){
+  if (!gridOut) {
+    const reserveGap=reserve?Math.max(0,(reserveFloor-p.soc)*usable/100)*p.cfg.eff:0;
+    const allowGridTopUp=weather&&utc<weather.riskAt&&(weather.mode==='anytime'||
+      weather.mode==='offpeak'&&(lt.minOfDay<360||lt.minOfDay>=1320));
+    const chargeHeadroom=Math.max(0,net)+(allowGridTopUp||!weather?Math.max(0,p.cfg.gridKw-Math.max(0,-net)):0);
+    if(backup||reserveGap>1e-7&&chargeHeadroom>0){
+      const reserve=Math.max(0,(p.soc-socMin)*usable/100)*p.cfg.eff;
+      const needed=backup?Math.max(0,backup.reserveKwh-reserve):reserveGap;
+      chg=Math.min(maxChg,needed/(p.cfg.eff**2)/Math.max(dtH,1e-6),chargeHeadroom);
+      const balance=demand-p.pv+chg;
+      imp=Math.max(0,balance);exp=Math.max(0,-balance);
+    } else if(strategy){
       const kw=strategy.rows[Math.floor(lt.minOfDay/60)]?.batKw||0;
       chg=Math.min(Math.max(0,-kw),maxChg,roomKwh/p.cfg.eff/Math.max(dtH,1e-6));
       dis=Math.min(Math.max(0,kw),maxDis,availKwh*p.cfg.eff/Math.max(dtH,1e-6));
       const balance=demand-p.pv+chg-dis;imp=Math.max(0,balance);exp=Math.max(0,-balance);
-    } else if (p.batMode === 'charge') {
+    } else if (batteryMode === 'charge') {
       chg = maxChg;
       const fromPv = Math.min(Math.max(net, 0), chg);
       imp = Math.max(0, demand - p.pv) + (chg - fromPv);
       exp = Math.max(0, net - fromPv);
-    } else if (p.batMode === 'discharge') {
+    } else if (batteryMode === 'discharge') {
       dis = maxDis;
       const deficit = Math.max(0, demand - p.pv);
       const toLoad = Math.min(dis, deficit);
       imp = deficit - toLoad;
       exp = Math.max(0, net > 0 ? net : 0) + (dis - toLoad);
-    } else if (p.batMode === 'idle') {
+    } else if (batteryMode === 'idle') {
       imp = Math.max(0, -net);
       exp = Math.max(0, net);
     } else {
@@ -444,14 +469,22 @@ function simStepPlant(p, dtMin, quiet, atUtc, noSample){
     if (imp > p.cfg.gridKw) { shed += imp - p.cfg.gridKw; imp = p.cfg.gridKw; }
     /* 全自发自用：不向电网反送，余电弃掉 */
     if (p.mode === 'self' && exp > 0) { curtail += exp; exp = 0; }
+  } else if(backupOutage) {
+    dis=Math.min(demand,p.cfg.batKw,availKwh*p.cfg.eff/Math.max(dtH,1e-6));
+    shed=demand-dis;
   } else {
     if (net >= 0) { chg = Math.min(net, maxChg); curtail = net - chg; }
     else { dis = Math.min(-net, maxDis); shed = (-net) - dis; }
   }
 
   const served = Math.max(0, demand - shed);
+  shed+=p.demand-demand;
   const nextSOC=p.soc+(chg*p.cfg.eff-dis/p.cfg.eff)/usable*100*dtH;
-  p.soc = strategy?Math.max(0,Math.min(100,nextSOC)):Math.max(socMin,Math.min(socMax,nextSOC));
+  p.soc = strategy||holiday||weather?Math.max(0,Math.min(100,nextSOC)):Math.max(socMin,Math.min(socMax,nextSOC));
+  if(backup&&!backupOutage&&!strategy.ready&&Math.max(0,(p.soc-socMin)*usable/100)*p.cfg.eff>=backup.reserveKwh-1e-7){
+    strategy.ready=true;
+    if(!quiet)savePlantCfg();
+  }
 
   p.dayPv   += p.pv * dtH;
   p.dayLoad += served * dtH;
@@ -481,12 +514,70 @@ function simStepPlant(p, dtMin, quiet, atUtc, noSample){
 
   if (!quiet) {
     const sn = p.id;
-    if (p.gridOut) simAlarm(p, 'off', '并网点失电，储能转离网供电', 'imp', sn + '-METER', 240);
-    if (p.soc <= socMin + 7 && p.bat > 0 && !p.gridOut) simAlarm(p, 'soc', '储能 SOC 接近放电下限 ' + socMin + '%，已限制放电', 'hint', sn + '-ESS', 300);
+    if (gridOut) simAlarm(p, 'off', '并网点失电，储能转离网供电', 'imp', sn + '-METER', 240);
+    if (p.soc <= socMin + 7 && p.bat > 0 && !gridOut) simAlarm(p, 'soc', '储能 SOC 接近放电下限 ' + socMin + '%，已限制放电', 'hint', sn + '-ESS', 300);
     if (shed > 1) simAlarm(p, 'shed', '负载功率超过供电能力，已限电 ' + shed.toFixed(1) + ' kW', 'imp', sn + '-INV', 120);
     if (p.mode === 'self' && curtail > p.invKw * 0.2) simAlarm(p, 'clip', '全自发自用模式，余电弃光 ' + curtail.toFixed(1) + ' kW', 'hint', sn + '-INV', 300);
     if (p.batTemp > 40) simAlarm(p, 'temp', '储能电池温度偏高', 'minor', sn + '-ESS', 300);
   }
+}
+
+function weatherReserveWindow(p, utc){
+  const local=localTime(p.tz,utc);
+  const next=new Date(Date.UTC(local.y,local.mo-1,local.dd+1));
+  const at=hour=>utcFromLocal(p.tz,next.getUTCFullYear(),next.getUTCMonth()+1,next.getUTCDate(),hour,0);
+  return {riskAt:at(10),endsAt:at(16),date:next.toISOString().slice(0,10)};
+}
+
+function weatherReserveProjection(p, utc, riskAt, plan){
+  const projected={...p,hourly:p.hourly.slice(),strategy:p.strategy&&{...p.strategy},weatherReserve:plan};
+  let cost=0, throughput=0;
+  while(utc<riskAt){
+    const next=Math.min(utc+300000,riskAt);
+    const hours=(next-utc)/3600000;
+    simStepPlant(projected,hours*60,true,utc,true);
+    cost+=(projected.grid>=0?projected.tariff.retail:projected.tariff.fit)*projected.grid*hours;
+    throughput+=Math.abs(projected.bat)*hours;
+    utc=next;
+  }
+  const strategy=p.strategy&&p.strategy.startsAt<=riskAt&&p.strategy.endsAt>riskAt?p.strategy:null;
+  const usable=Math.max(1,p.cfg.batKwh)*.9*p.cfg.eff;
+  return {kwh:Math.max(0,projected.soc-(strategy?.min??p.socMin))*usable/100,cost,
+    cycles:throughput/(2*Math.max(1,p.cfg.batKwh)*.9)};
+}
+
+function recommendWeatherReserve(p, utc, approved){
+  const window=weatherReserveWindow(p,utc);
+  const {riskAt,endsAt}=window;
+  if(p.closed||p.gridOut||p.batMode!=='auto'||!(p.cfg.batKwh>0&&p.cfg.batKw>0&&p.cfg.eff>0))
+    return {reason:'该电站当前无可用的自动并网储能，暂不推荐加备电。'};
+  const overlaps=plan=>plan&&plan.endsAt>utc&&plan.startsAt<endsAt;
+  if(overlaps(p.weatherReserve)||overlaps(p.holidayStrategy)||p.strategy?.backup&&overlaps(p.strategy))
+    return {reason:'该电站已有重叠的备电或节假日策略，暂不重复推荐。'};
+  const criticalKw=Math.max(.1,r2(p.cfg.loadPeak*p.loadScale*.1));
+  if(criticalKw>p.cfg.batKw) return {reason:'储能功率低于假设的重要负载，暂不推荐加备电。'};
+
+  const baseline=weatherReserveProjection(p,utc,riskAt,null);
+  const needed=criticalKw*(endsAt-riskAt)/3600000;
+  if(baseline.kwh>=needed-.005) return {reason:'现有策略预计已能覆盖演练时段，无需增加备用电。'};
+
+  const modes=approved?[approved.mode]:['solar','offpeak','anytime'];
+  const target=approved?.reserveKwh??needed;
+  const candidates=modes.map(mode=>{
+    const plan={...window,startsAt:utc,reserveKwh:target,mode};
+    return {...weatherReserveProjection(p,utc,riskAt,plan),mode};
+  });
+  const bestCoverage=Math.max(...candidates.map(c=>Math.min(target,c.kwh)));
+  const weight=globalThis.StrategyDemoModel?.presets.backup||{income:10,life:15};
+  const costScale=Math.max(1,p.cfg.batKwh*p.tariff.retail);
+  const score=c=>weight.income*(c.cost-baseline.cost)/costScale+weight.life*(c.cycles-baseline.cycles);
+  const best=candidates.filter(c=>Math.min(target,c.kwh)>=bestCoverage-.005).sort((a,b)=>score(a)-score(b))[0];
+  const reserveKwh=Math.floor((Math.min(target,best.kwh)+1e-7)*100)/100;
+  const baselineKwh=r2(baseline.kwh);
+  if(reserveKwh<=baselineKwh) return {reason:'风险时段前预计无法再增加可用备用电，请检查储能容量或并网余量。'};
+  return { ...window, mode:best.mode, reserveKwh, baselineKwh, criticalKw,
+    extraCost:r2(best.cost-baseline.cost), extraCycles:Math.round((best.cycles-baseline.cycles)*10000)/10000,
+    currency:p.tariff.cur||'CNY' };
 }
 
 /* 已关闭的电站：输出清零，不再参与发电与调度（历史补一个 0 点） */
@@ -954,7 +1045,7 @@ function renderPlantList(){
             '<span class="card-edit card-share" onclick="event.stopPropagation();sharePlant(\'' + p.id + '\')">分享</span>' +
           '</span></div>' +
       '</div>' +
-      '<span class="tag ' + (p.gridOut ? 'fault' : 'ok') + '">' + (p.gridOut ? '离网' : '正常') + '</span>' +
+      '<span class="tag ' + (p.gridOut || p.backupOutage ? 'fault' : 'ok') + '">' + (p.gridOut || p.backupOutage ? '离网' : '正常') + '</span>' +
     '</div>';
   }).join('');
 }
@@ -973,7 +1064,7 @@ function renderPlantDetail(){
   setTxt('m-bat', Math.abs(p.bat).toFixed(1));
   setTxt('m-soc', p.soc.toFixed(0));
   setTxt('m-grid', Math.abs(p.grid).toFixed(1));
-  setTxt('m-grid-t', p.gridOut ? '电网停电' : (p.grid >= 0 ? '电网取电' : '余电上网'));
+  setTxt('m-grid-t', p.gridOut || p.backupOutage ? '电网停电' : (p.grid >= 0 ? '电网取电' : '余电上网'));
 
   setTxt('r-local', lt.dateText + '（UTC' + (lt.off >= 0 ? '+' : '−') + pad2(Math.floor(Math.abs(lt.off) / 60)) + ':' + pad2(Math.abs(lt.off) % 60) + '）');
   setTxt('r-inv-temp', Number.isFinite(p.invTemp) ? p.invTemp.toFixed(1) + ' ℃' + (p.inverterThermal?.mode === 'rising' ? ' · 渐升温演练（模拟）' : ' · 模拟') : '—');
@@ -1317,7 +1408,7 @@ function createPlant(){
     const keep = {
       id: target.id, seed: target.seed, created: target.created,
       totalBase: target.totalBase, totalRev: target.totalRev,
-      geo: target.geo, inverterThermal: target.inverterThermal, strategy:target.strategy, targetSoc:target.targetSoc,
+      geo: target.geo, inverterThermal: target.inverterThermal, strategy:target.strategy, holidayStrategy:target.holidayStrategy, targetSoc:target.targetSoc,
       cloud: target.cloud, loadScale: target.loadScale, batMode: target.batMode, gridOut: target.gridOut
     };
     const np = makePlant(payload);
@@ -1460,7 +1551,8 @@ function pushAggHist(){
 function savePlantCfg(){
   const config = PLANTS.map(p => ({
       id: p.id, name: p.name, country: p.country, city: p.city,
-      geo: p.geo, inverterThermal: null, strategy:p.strategy||null, targetSoc:p.targetSoc||null,
+      geo: p.geo, inverterThermal: null, strategy:p.strategy||null, holidayStrategy:p.holidayStrategy||null, targetSoc:p.targetSoc||null,
+      weatherReserve:p.weatherReserve||null,
       invKw: p.invKw, ratio: p.ratio, batKw: p.batKw, batHours: p.batHours,
       type: p.type, mode: p.mode, tariff: p.tariff, created: p.created,
       socMin: p.socMin, socMax: p.socMax, start: p.start,
@@ -1616,7 +1708,22 @@ function pollCmd(c){
     savePlantCfg();simRender();publishState();ackCmd(c,true,'目标SOC已设置为 '+c.target+'%，'+({stop:'已停止手动充放电',charge:'充电至目标后停止',discharge:'放电至目标后停止'})[c.direction]+'；当前SOC未被改写');return;
   }
 
-  if(c.type==='strategy'){
+  if(c.type==='holiday-strategy'){applyHolidayCommand(c);return;}
+  if(c.type==='weather-reserve'){
+    const p=PLANTS.find(x=>x.id===c.plantId),b=c.backup;
+    if(!p||!b){ackCmd(c,false,'找不到该电站的备电建议');return;}
+    if(p.weatherReserve?.commandId===c.id){ackCmd(c,true,'临时备电策略已采用（演练）');return;}
+    const current=recommendWeatherReserve(p,SIMTIME.utc,b);
+    if(current.reason||current.riskAt!==b.riskAt||current.endsAt!==b.endsAt||
+       current.criticalKw!==b.criticalKw||current.reserveKwh<b.reserveKwh-.01){
+      ackCmd(c,false,current.reason||'备电条件已变化，请在管理面重新发起演练。');return;
+    }
+    p.weatherReserve={commandId:c.id,startsAt:SIMTIME.utc,riskAt:b.riskAt,endsAt:b.endsAt,
+      reserveKwh:b.reserveKwh,mode:b.mode};
+    savePlantCfg();simRender();publishState();
+    ackCmd(c,true,'已采用临时备电优先策略（演练），风险时段结束后自动恢复原策略。');return;
+  }
+  if(c.type==='strategy'||c.type==='backup-strategy'){
     const p=PLANTS.find(x=>x.id===c.plantId);
     if(!p){ackCmd(c,false,'目标电站不存在');return;}
     if(p.strategy?.commandId===c.id){ackCmd(c,true,'策略已接收，计划保持不变');return;}
@@ -1626,6 +1733,24 @@ function pollCmd(c){
       p.strategy=null;savePlantCfg();simRender();publishState();ackCmd(c,true,'已撤销策略，恢复电站原调度');return;
     }
     if(p.closed){ackCmd(c,false,'电站已关闭，请先启动电站');return;}
+    if(c.type==='backup-strategy'){
+      const b=c.backup,lt=localTime(p.tz,SIMTIME.utc),day=new Date(Date.UTC(lt.y,lt.mo-1,lt.dd+1));
+      const date=day.toISOString().slice(0,10);
+      if(b?.date!==date||!Number.isInteger(b.start)||!Number.isInteger(b.end)||b.start<0||b.start>=b.end||b.end>24){
+        ackCmd(c,false,'停电日期或时间已变化，请重新测算');return;
+      }
+      const capacity=Math.max(1,p.cfg.batKwh)*.9*(p.socMax-p.socMin)/100*p.cfg.eff;
+      if(!Number.isFinite(b.reserveKwh)||b.reserveKwh<=0||b.reserveKwh>capacity+1e-7||
+         !Number.isFinite(b.criticalKw)||b.criticalKw<=0||!(p.cfg.batKw>0)){
+        ackCmd(c,false,'备用电量或负载参数超出设备范围');return;
+      }
+      const utcAt=hour=>utcFromLocal(p.tz,day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),hour,0);
+      p.strategy={id:c.planId,commandId:c.id,min:p.socMin,max:p.socMax,startsAt:utcAt(0),endsAt:utcAt(b.end),
+        backup:{date,start:b.start,end:b.end,criticalKw:b.criticalKw,reserveKwh:b.reserveKwh},ready:false};
+      savePlantCfg();simRender();publishState();
+      ackCmd(c,true,'备电策略已下发：'+date+' '+pad2(b.start)+':00 前预留 '+b.reserveKwh+' 度，停电时段至 '+pad2(b.end)+':00。');
+      return;
+    }
     if(!Number.isFinite(c.min)||!Number.isFinite(c.max)||c.min<0||c.max>100||c.max-c.min<5||!Array.isArray(c.rows)||c.rows.length!==24||c.rows.some((r,i)=>r.hour!==i||!Number.isFinite(r.batKw)||Math.abs(r.batKw)>p.cfg.batKw+.001)) {ackCmd(c,false,'策略参数或功率超出设备范围');return;}
     const lt=localTime(p.tz,SIMTIME.utc),day=new Date(Date.UTC(lt.y,lt.mo-1,lt.dd+1));
     const startsAt=utcFromLocal(p.tz,day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),0,0);
@@ -1723,7 +1848,8 @@ function pollCmd(c){
       cloud: Math.max(0, Math.min(1, num(patch.cloud, p.cloud))),
       closed: patch.closed != null ? !!patch.closed : !!p.closed,
       loadTable: p.loadTable, loadFromFile: p.loadFromFile,
-      geo: p.geo, inverterThermal: p.inverterThermal, invTemp: p.invTemp, strategy:p.strategy, targetSoc:p.targetSoc,
+      geo: p.geo, inverterThermal: p.inverterThermal, invTemp: p.invTemp, strategy:p.strategy, holidayStrategy:p.holidayStrategy, targetSoc:p.targetSoc,
+      weatherReserve:p.weatherReserve,
       soc: p.soc, batTemp: p.batTemp
     };
     const np = makePlant(payload);
@@ -1795,6 +1921,46 @@ function pollCmd(c){
   ackCmd(c, false, '不支持的指令类型：' + c.type);
 }
 
+function applyHolidayCommand(c){
+  const p=PLANTS.find(plant=>plant.id===c.plantId);
+  if(!p){ackCmd(c,false,'目标电站不存在');return;}
+  const current=p.holidayStrategy;
+  if(c.cancel){
+    if(current&&current.id!==c.planId){ackCmd(c,false,'节假日预约已变更，请刷新后重试');return;}
+    p.holidayStrategy=null;
+    savePlantCfg();simRender();publishState();
+    ackCmd(c,true,'节假日预约已取消，电站使用原调度。');
+    return;
+  }
+  if(current?.commandId===c.id){ackCmd(c,true,'节假日模式已预约，原预约时段保持不变。');return;}
+  if(p.closed||p.gridOut){ackCmd(c,false,'电站当前停运或离网，暂时无法预约节假日模式');return;}
+  const model=globalThis.StrategyDemoModel,h=c.holiday;
+  if(!model||!Number.isInteger(h?.days)||h.days<1||h.days>30||
+     h.date!==model.holidayDate(p.tz,SIMTIME.utc,1)){
+    ackCmd(c,false,'节假日日期已变化，请重新测算后确认');return;
+  }
+  const estimate=model.holidayReserve({...p.cfg,loadScale:p.loadScale,min:p.socMin,max:p.socMax});
+  if(!estimate||estimate.reserveKwh!==h.reserveKwh||estimate.normalReserveKwh!==h.normalReserveKwh){
+    ackCmd(c,false,'电站负荷或储能参数已变化，请重新测算后确认');return;
+  }
+  const resumeDate=model.holidayDate(p.tz,SIMTIME.utc,1+h.days);
+  const atMidnight=date=>{
+    const [year,month,day]=date.split('-').map(Number);
+    return utcFromLocal(p.tz,year,month,day,0,0);
+  };
+  const startsAt=atMidnight(h.date),endsAt=atMidnight(resumeDate);
+  const overlaps=plan=>plan&&plan.startsAt<endsAt&&plan.endsAt>startsAt;
+  if(overlaps(p.strategy?.backup&&p.strategy)){
+    ackCmd(c,false,'该时段有停电备电任务，优先保留备电策略');return;
+  }
+  if(current&&current.endsAt>SIMTIME.utc){
+    ackCmd(c,false,'该电站已有节假日预约，请取消原预约后重新确认');return;
+  }
+  p.holidayStrategy={id:c.planId,commandId:c.id,startsAt,endsAt,reserveKwh:estimate.reserveKwh};
+  savePlantCfg();simRender();publishState();
+  ackCmd(c,true,'已预约 '+h.date+' 00:00 启用节假日模式，持续 '+h.days+' 天。');
+}
+
 function publishState(){
   const agg = {
     pv:0, dayPv:0, dayLoad:0, dayImp:0, dayExp:0, dayChg:0, dayDis:0, totalKwh:0, soc:0,
@@ -1820,7 +1986,9 @@ function publishState(){
     v: 3,
     ts: Date.now(),
     time: {
-      utc: SIMTIME.utc, speed: SIMTIME.speed, running: SIMTIME.running, anchored: SIMTIME.anchored,
+      utc: SIMTIME.utc, speed: SIMTIME.speed, running: SIMTIME.running, anchored: SIMTIME.anchored, backupStrategyVersion:1,
+      holidayStrategyVersion:globalThis.StrategyDemoModel?1:0,
+      weatherReserveVersion:1,
       clock: ltBase ? ltBase.clock : '', dateText: ltBase ? ltBase.dateText : '',
       day: ltBase ? ltBase.doy : 1, tz: base ? base.tz : 'Asia/Shanghai',
       tzLabel: ltBase ? ltBase.tzLabel : ''
@@ -1832,7 +2000,9 @@ function publishState(){
       socMin: p.socMin, socMax: p.socMax, start: p.start,
       invKw: p.invKw, batKw: p.batKw, batHours: p.batHours, cfg: p.cfg, tariff: p.tariff,
       loadFromFile: !!p.loadTable,
-      cloud: p.cloud, loadScale: p.loadScale, batMode: p.batMode, gridOut: p.gridOut, closed: !!p.closed, targetSoc:p.targetSoc,
+      cloud: p.cloud, loadScale: p.loadScale, batMode: p.batMode, gridOut: !!(p.gridOut||p.backupOutage), closed: !!p.closed, targetSoc:p.targetSoc,
+      backupState:p.strategy?.backup?{planId:p.strategy.id,ready:!!p.strategy.ready}:null,
+      weatherReserve:p.weatherReserve&&SIMTIME.utc>=p.weatherReserve.startsAt&&SIMTIME.utc<p.weatherReserve.endsAt?p.weatherReserve:null,
       pv: r2(p.pv), load: r2(p.load), demand: r2(p.demand), bat: r2(p.bat), grid: r2(p.grid),
       shed: r2(p.shed), curtail: r2(p.curtail), soc: r1(p.soc), batTemp: r1(p.batTemp), invTemp: r1(p.invTemp), inverterThermal: p.inverterThermal,
       dayPv: r2(p.dayPv), dayLoad: r2(p.dayLoad), dayImp: r2(p.dayImp), dayExp: r2(p.dayExp),

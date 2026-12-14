@@ -108,6 +108,8 @@
       const message = { role: row.classList.contains('user') ? 'user' : 'assistant', text };
       const timing = row.querySelector(':scope > .xy-answer-status');
       if (timing) message.timing = staticMarkup(timing.outerHTML);
+      const credit = row.querySelector(':scope > .xy-credit-usage');
+      if (credit) message.creditTokens = credit.dataset.tokens === '' ? null : Number(credit.dataset.tokens);
       if (healthCards.has(row)) message.health = healthCards.get(row);
       else if (designs.has(row)) message.design = designs.get(row);
       else if (message.role === 'assistant' && bubble.childElementCount) {
@@ -198,6 +200,10 @@
         // A later reply must not overwrite historical evidence with a second DOM transcription.
         archives.set(chat.lastElementChild, message);
       } else addMsg('user', message.text);
+      if (message.role === 'assistant' && Object.hasOwn(message, 'creditTokens')) {
+        const usage = message.creditTokens === null ? { status: 'unavailable' } : { status: 'settled', tokens: message.creditTokens };
+        globalThis.SolarCredits?.answer(chat.lastElementChild, usage);
+      }
       if (message.role === 'assistant' && typeof message.timing === 'string') {
         const container = document.createElement('div');
         container.innerHTML = staticMarkup(message.timing);

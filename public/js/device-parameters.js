@@ -5,54 +5,143 @@
   const button=(text,fn,cls='')=>{const node=el('button',cls,text);node.type='button';node.onclick=fn;return node;};
   const layer=el('section','dp-layer');layer.hidden=true;layer.setAttribute('aria-label','设备参数设置');
   document.querySelector('.screen').append(layer);
-  let plant=null,mode='storage',draft={},dismissed='',panel=null,welcome=true;
-  function limits(){return mode==='storage'?{charge:plant.batKw||100,discharge:plant.batKw||100,target:Math.min(98,plant.socMax??98)}:{output:plant.invKw||100,reactive:100};}
-  function defaults(){return mode==='storage'?{charge:plant.batKw||100,discharge:plant.batKw||100,target:90}:{output:plant.invKw||100,reactive:0};}
+  let plant=null,mode='storage',draft={},dismissed='',panel=null;
+  let socRevision=0,socNoticeDismissed=false;
+  let assistant,notice;
+  function socBounds(){
+    const live=PLANTS.find(candidate=>candidate.id===plant.id)||plant;
+    return EssSocModel.bounds({socMin:live.socMin??10,socMax:live.socMax});
+  }
+  function limits(){return mode==='storage'?{charge:plant.batKw||100,discharge:plant.batKw||100,target:socBounds().max}:{output:plant.invKw||100,reactive:100};}
+  function defaults(){
+    if(mode!=='storage')return {output:plant.invKw||100,reactive:0};
+    const {min,max}=socBounds();
+    return {charge:plant.batKw||100,discharge:plant.batKw||100,target:Math.min(max,Math.max(min,90))};
+  }
   function fields(){return mode==='storage'?[['charge','最大充电功率','kW'],['discharge','最大放电功率','kW'],['target','目标 SOC','%']]:[['output','最大有功功率','kW'],['reactive','无功功率比例','%']];}
   function read(){try{return {...defaults(),...JSON.parse(localStorage.getItem(KEY+plant.id+':'+mode))};}catch{return defaults();}}
   function issues(){
     const max=limits();
-    return fields().filter(([key])=>!Number.isFinite(draft[key])||draft[key]<0||draft[key]>max[key]||key==='target'&&draft[key]<(plant.socMin??10)).map(([key,label,unit])=>({
-      key,label,unit,limit:max[key],recommended:key==='target'?Math.max(plant.socMin??10,Math.min(90,max[key])):max[key],
-      invalid:!Number.isFinite(draft[key])||draft[key]<0||key==='target'&&draft[key]<(plant.socMin??10)
+    const min=mode==='storage'?socBounds().min:0;
+    return fields().filter(([key])=>!Number.isFinite(draft[key])||draft[key]<0||draft[key]>max[key]||key==='target'&&(!Number.isInteger(draft[key])||draft[key]<min)).map(([key,label,unit])=>({
+      key,label,unit,limit:max[key],recommended:key==='target'?Math.max(min,Math.min(90,max[key])):max[key],
+      invalid:!Number.isFinite(draft[key])||draft[key]<0||key==='target'&&(!Number.isInteger(draft[key])||draft[key]<min)
     }));
   }
-  function context(){
-    if(layer.hidden){SolarReminders.clearContext('device-parameters');return;}
-    const invalid=issues();
-    if(mode==='storage'&&draft.target===100&&invalid.every(issue=>issue.key==='target')&&globalThis.EssSocSettings){
-      SolarReminders.setContext({owner:'device-parameters',kind:'soc-longevity',anchor:'bottom-right',attention:true,visible:!panel&&!document.getElementById('xiaoyuan').classList.contains('open'),actionLabel:'去对话',title:'目标 SOC 100%，建议日常留一点余量',summary:'长期维持满电可能增加电池老化压力。可查看85%的日常参考方案，并结合设备限制确认。',onOpen:openSocAdvice});return;
-    }
-    SolarReminders.setContext({
-      owner:'device-parameters',kind:'device-parameters',anchor:'bottom-right',attention:invalid.length>0&&!panel,
-      visible:(welcome||invalid.length>0)&&JSON.stringify(draft)!==dismissed&&!panel&&!document.getElementById('xiaoyuan').classList.contains('open'),
-      actionLabel:'去对话',
-      title:invalid.length?'发现'+recommendationLabel(invalid[0])+'配置超限':'小源正在陪你设置参数',
-      summary:invalid.length?invalid[0].label+'当前 '+(Number.isFinite(draft[invalid[0].key])?draft[invalid[0].key]:'未填写')+' '+invalid[0].unit+'，合理区间 '+(invalid[0].key==='target'?(plant.socMin??10):0)+'–'+invalid[0].limit+' '+invalid[0].unit+'，推荐 '+invalid[0].recommended+' '+invalid[0].unit+'。':'输入参数时，我会即时检查设备限值，并解释异常原因。可点“演示超限提醒”体验。',
-      onOpen:()=>ask(true)
-    });
+  function socAdvice(){
+    if(mode!=='storage'||draft.target!==100)return null;
+    const bounds=socBounds();
+    if(bounds.min===100&&bounds.max===100)return null;
+    return EssSocModel.advice(draft,{socMin:bounds.min,socMax:bounds.max});
   }
-  function load(){draft=read();dismissed='';welcome=true;render();}
+  function refresh(){
+    if(layer.hidden||!assistant)return;
+    assistant.hidden=Boolean(panel);
+    const issue=issues()[0];
+    const advice=socAdvice();
+    const showSoc=advice&&!socNoticeDismissed;
+    const showIssue=issue&&!(advice&&issue.key==='target')&&JSON.stringify(draft)!==dismissed;
+    if(!showSoc&&!showIssue){
+      notice.hide();
+    }else if(showSoc){
+      const limited=advice.bounds.max<100;
+      const title=limited?'目标 SOC 超出设备上限':'目标 SOC 调到了 100%';
+      const summary=limited?'这台设备最高允许 '+advice.bounds.max+'%。':'日常使用可考虑留一点余量。';
+      notice.show(title,summary,openSocAdvice);
+    }else{
+      const summary=issue.label+'需在 '+(issue.key==='target'?socBounds().min:0)+'–'+issue.limit+' '+issue.unit+' 范围内。';
+      notice.show(recommendationLabel(issue)+'需要调整',summary,()=>ask(true,false));
+    }
+  }
+  function setDraft(key,value){
+    if(Object.is(draft[key],value))return;
+    draft[key]=value;
+    dismissed='';
+    if(key==='target'){
+      socRevision++;
+      socNoticeDismissed=false;
+    }
+  }
+  function load(){
+    draft=read();dismissed='';socRevision++;
+    socNoticeDismissed=mode==='storage'&&draft.target===100&&socBounds().max===100;
+    render();
+  }
   function open(pid,deviceMode){
     const candidate=PLANTS.find(p=>p.id===pid)||PLANTS.find(p=>p.name==='苏州仿真电站')||PLANTS[0];
     if(!candidate){toast('请等待仿真管理端发布电站数据');return;}
     closeAppMenu();closeXY();plant=candidate;mode=deviceMode==='inverter'?'inverter':'storage';layer.hidden=false;load();
   }
-  function close(){panel?.remove();panel=null;layer.hidden=true;SolarReminders.clearContext('device-parameters');}
-  function openSocAdvice(){const pid=plant.id;close();globalThis.EssSocSettings.open(pid,{target:100});globalThis.EssSocSettings.explain();}
+  function close(){panel?.remove();panel=null;layer.hidden=true;}
+  function openSocAdvice(){
+    const advice=socAdvice();
+    if(!advice||layer.hidden)return;
+    const revision=socRevision;
+    socNoticeDismissed=true;
+    refresh();
+    const suggested=advice.recommended;
+    const {min,max}=advice.bounds,canKeep=max===100;
+    const message=canKeep
+      ?`如果是日常使用，可以先试试 ${suggested}%，给电池留一点余量。如果是为了临时备电，可以保留 100%。`
+      :`这台设备允许的目标 SOC 是 ${min}%–${max}%，需要先调整才能保存。日常使用可以参考 ${suggested}%。`;
+    SolarReminders.openPrepared('parameters-soc:'+plant.id+':'+revision+':'+min+':'+max,'目标 SOC 设为 100% 合适吗？',()=>{
+      const reply=addMsg('ai',message);
+      const card=el('section','dp-soc-advice');
+      card.append(el('h3','','目标 SOC 建议'));
+      const comparison=el('dl','dp-soc-comparison');
+      for(const [label,value] of [['当前草稿',100],['日常参考',suggested]]){
+        const item=el('div');item.append(el('dt','',label),el('dd','',value+'%'));comparison.append(item);
+      }
+      function returnToDraft(value){
+        const latest=socAdvice();
+        if(layer.hidden||revision!==socRevision||latest?.bounds.min!==min||latest?.bounds.max!==max){
+          toast('参数已变化，请查看最新建议');return;
+        }
+        const target=layer.querySelector('#dp-target');
+        if(value!==undefined){
+          target.value=value;
+          target.dispatchEvent(new Event('input'));
+        }
+        closeXY();
+        target.focus({preventScroll:true});
+        if(value!==undefined)toast(value===100?'已保留 100%，请核对后保存':'已回填 '+value+'%，请核对后保存');
+      }
+      const actions=el('div','dp-actions');
+      actions.append(button(canKeep?'保留 100%':'返回修改',()=>returnToDraft(canKeep?100:undefined)),button('回填 '+suggested+'%',()=>returnToDraft(suggested),'dp-primary'));
+      card.append(comparison,actions,el('p','dp-muted','回到参数页核对后保存。'));
+      reply.querySelector('.bubble').append(card);
+      return reply;
+    },'小源根据当前设置发起 · '+plant.name);
+  }
   function row(key,label,unit){
     const field=el('label','dp-field'),input=el('input'),wrap=el('span','dp-value');
-    input.type='number';input.min='0';input.step='1';input.value=draft[key];input.setAttribute('aria-label',label);
+    const min=key==='target'?socBounds().min:0,max=limits()[key];
+    input.id='dp-'+key;input.type='number';input.min=min;input.max=max;input.step='1';input.value=draft[key];input.setAttribute('aria-label',label);
     const range=el('small','dp-range');
-    range.textContent='合理区间 '+(key==='target'?(plant.socMin??10):0)+'–'+limits()[key]+' '+unit;
-    const sync=()=>{const issue=issues().some(item=>item.key===key);input.setAttribute('aria-invalid',String(issue));range.classList.toggle('dp-range-warning',issue);};
-    input.oninput=()=>{draft[key]=input.value===''?NaN:input.valueAsNumber;welcome=false;sync();context();};
+    range.id='dp-range-'+key;input.setAttribute('aria-describedby',range.id);
+    const sync=()=>{
+      const issue=issues().some(item=>item.key===key);
+      input.setAttribute('aria-invalid',String(issue));range.classList.toggle('dp-range-warning',issue);
+      range.textContent=key==='target'&&draft[key]>max?'设备允许的 SOC 上限为 '+max+'%':'合理区间 '+min+'–'+max+' '+unit;
+    };
+    input.oninput=()=>{setDraft(key,input.valueAsNumber);sync();refresh();};
     sync();
     const description=el('span','dp-description');description.append(el('span','',label),range);field.append(description);wrap.append(input,el('span','',unit));field.append(wrap);return field;
   }
+  function renderAssistant(){
+    assistant=el('div','dp-assistant');
+    notice=SolarReminders.createRecommendationBubble();
+    const launcher=button('',()=>ask(true),'xy-ball-fab dp-assistant-launcher');
+    launcher.setAttribute('aria-label','小源');
+    const art=el('span','xy-ball-art');art.setAttribute('aria-hidden','true');
+    art.innerHTML=xyBallSVG('dp-launcher');launcher.append(art);
+    assistant.append(notice.element,launcher);
+    return assistant;
+  }
   function render(){
     layer.replaceChildren();
-    const header=el('header','dp-top');header.append(button('‹',close,'dp-back'),el('span','','设备参数设置'),el('small','',''));
+    const header=el('header','dp-top'),back=button('‹',close,'dp-back');
+    back.setAttribute('aria-label','返回上一级');header.append(back,el('span','','设备参数设置'));
     const body=el('div','dp-body'),station=el('div','dp-station');
     station.append(el('span','dp-station-icon','▥'),el('div','',plant.name),el('small','','运行参数演示'));
     const tabs=el('div','dp-tabs');
@@ -67,24 +156,22 @@
     for(const field of fields())card.append(row(...field));
     const max=limits();
     card.append(el('p','dp-muted','设备额定功率 '+(mode==='storage'?max.charge:max.output)+' kW'));
-    const hint=el('div','dp-hint');hint.append(el('strong','','小源参数助手'),el('p','','设置超出设备范围时，小源会主动提醒。采用建议后，可返回核对并保存。'));
-    const tools=el('div','dp-tools');tools.append(button('问小源',ask),button('演示超限提醒',()=>{
+    const tools=el('div','dp-tools');tools.append(button('演示超限提醒',()=>{
       const key=mode==='storage'?'charge':'output';
-      draft[key]=Math.round(limits()[key]*1.5);
-      dismissed='';welcome=false;panel?.remove();panel=null;
+      setDraft(key,Math.round(limits()[key]*1.5));
+      panel?.remove();panel=null;
       closeXY();render();
     }));
     if(mode==='storage')tools.append(button('目标SOC设置',()=>{const pid=plant.id;close();globalThis.EssSocSettings?.open(pid);}));
     const footer=el('footer','dp-footer');footer.append(button('保存参数',save,'dp-primary'));
-    body.append(station,tabs,card,hint,tools);layer.append(header,body,footer);context();
+    body.append(station,tabs,card,tools);layer.append(header,body,renderAssistant(),footer);refresh();
   }
-  function recommend(){for(const issue of issues())draft[issue.key]=issue.recommended;panel?.remove();panel=null;dismissed='';welcome=false;render();toast('已回填推荐值，请核对后保存');}
+  function recommend(){for(const issue of issues())setDraft(issue.key,issue.recommended);panel?.remove();panel=null;render();toast('已回填推荐值，请核对后保存');}
   function save(){
-    if(mode==='storage'&&draft.target===100&&globalThis.EssSocSettings){openSocAdvice();return;}
-    if(issues().length){diagnose();return;}
+    if(issues().length){diagnose();return false;}
     try{localStorage.setItem(KEY+plant.id+':'+mode,JSON.stringify(draft));}
-    catch{toast('当前浏览器无法保存参数');return;}
-    welcome=false;context();toast('设备参数已保存');
+    catch{toast('当前浏览器无法保存参数');return false;}
+    socNoticeDismissed=true;refresh();toast('设备参数已保存');return true;
   }
   function recommendationLabel(issue){
     return {charge:'充电功率',discharge:'放电功率',target:'目标 SOC',output:'有功功率',reactive:'无功功率比例'}[issue.key];
@@ -112,7 +199,7 @@
     const summary=el('summary','','查看详细诊断');
     detail.append(summary);
     for(const issue of invalid){
-      detail.append(el('p','',issue.label+'允许区间 '+(issue.key==='target'?(plant.socMin??10):0)+'–'+issue.limit+' '+issue.unit+'。建议将当前值调整为 '+issue.recommended+' '+issue.unit+'。'));
+      detail.append(el('p','',issue.label+'允许区间 '+(issue.key==='target'?socBounds().min:0)+'–'+issue.limit+' '+issue.unit+'。建议将当前值调整为 '+issue.recommended+' '+issue.unit+'。'));
     }
     const actions=el('div','dp-actions');
     const detailsButton=button('查看详细诊断',()=>{detail.open=!detail.open;detailsButton.setAttribute('aria-expanded',String(detail.open));});
@@ -127,12 +214,12 @@
     const box=el('section','dp-diagnosis');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','小源参数诊断');
     const header=el('header'),heading=el('span','dp-result-heading');
     heading.append(el('strong','','✦ AI 参数助手'),el('small','dp-check-status','已结合设备参数检查'));
-    header.append(heading,button('×',()=>{dismissed=JSON.stringify(draft);panel.remove();panel=null;context();}));
+    header.append(heading,button('×',()=>{dismissed=JSON.stringify(draft);panel.remove();panel=null;refresh();}));
     box.append(header,resultCard(invalid,recommend));
-    panel.append(box);layer.append(panel);context();
+    panel.append(box);layer.append(panel);refresh();
   }
-  function ask(fromBubble=false){
-    if(mode==='storage'&&draft.target===100&&globalThis.EssSocSettings){openSocAdvice();return;}
+  function ask(fromBubble=false,includeSoc=true){
+    if(includeSoc&&socAdvice()){openSocAdvice();return;}
     const invalid=issues(),device=mode==='storage'?'储能':'逆变器';
     if(fromBubble){
       const issue=invalid[0],value=issue&&draft[issue.key];
@@ -148,12 +235,12 @@
     const bubble=reply.querySelector('.bubble');
     if(invalid.length){
       const origin=JSON.stringify([plant.id,mode,draft]);
-      bubble.append(resultCard(invalid,()=>{if(layer.hidden||origin!==JSON.stringify([plant.id,mode,draft])){toast("参数已变化，请查看最新建议");return;}recommend();closeXY();context();}));
+      bubble.append(resultCard(invalid,()=>{if(layer.hidden||origin!==JSON.stringify([plant.id,mode,draft])){toast("参数已变化，请查看最新建议");return;}recommend();closeXY();}));
     }else{
       bubble.append(el('p','','当前参数均在设备允许范围内。可以继续设置参数，或返回参数页保存。'));
     }
-    const actions=el('div','dp-actions');actions.append(button('返回参数页',()=>{closeXY();context();}));
-    bubble.append(actions);context();return reply;
+    const actions=el('div','dp-actions');actions.append(button('返回参数页',closeXY));
+    bubble.append(actions);return reply;
   }
   function handle(q){
     if(/打开.*设备参数|设备参数设置演示/.test(q)){open();return true;}
@@ -162,15 +249,15 @@
     if(match){
       const field=fields().find(([,label])=>label.replace(/\s/g,'').toLowerCase()===match[1].replace(/\s/g,'').toLowerCase());
       if(!field){addMsg('ai','请先切换到相应设备的参数页。');return true;}
-      draft[field[0]]=Number(match[2]);dismissed='';render();ask();return true;
+      setDraft(field[0],Number(match[2]));render();ask();return true;
     }
     if(/^(采用推荐值|应用推荐值|按推荐值设置)[。！!\s]*$/.test(q)){recommend();addMsg('ai','已将推荐值回填到参数页，请返回核对后保存。');return true;}
-    if(/^保存参数[。！!\s]*$/.test(q)){if(issues().length)ask();else{save();addMsg('ai','设备参数已保存。');}return true;}
+    if(/^保存参数[。！!\s]*$/.test(q)){if(issues().length)ask(false,false);else if(save())addMsg('ai','设备参数已保存。');return true;}
     if(/这个参数|参数.*(为什么|合理|诊断)|为什么.*(功率|限值)/.test(q)){ask();return true;}
     return false;
   }
-  layer.addEventListener('keydown',event=>{if(event.key==='Escape'){if(panel){panel.remove();panel=null;context();}else close();}});
+  layer.addEventListener('keydown',event=>{if(event.key==='Escape'){if(panel){panel.remove();panel=null;refresh();}else close();}});
   const entry=el('a','','设备参数设置演示 ›');entry.href='#device-parameters';entry.setAttribute('role','menuitem');
   entry.onclick=event=>{event.preventDefault();open();};document.getElementById('app-more-menu').append(entry);
-  globalThis.DeviceParameterDemo=Object.freeze({open,handle,refresh:context});
+  globalThis.DeviceParameterDemo=Object.freeze({open,handle,refresh});
 })();

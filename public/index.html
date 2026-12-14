@@ -5,46 +5,57 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="js/theme.js"></script>
-<link rel="stylesheet" href="/css/web-layout.css?v=20261130-theme">
+<link rel="stylesheet" href="/css/web-layout.css?v=20261210-reminder-bubble">
+<link rel="stylesheet" href="/css/plant-charts.css?v=20261209">
+<link rel="stylesheet" href="/css/credits.css?v=20261203-bill-query">
+<link rel="stylesheet" href="/css/weather-reserve.css?v=20261210-typhoon">
 <title>FusionSolar 仿真模拟</title>
 <script defer src="js/workspace-client.js"></script>
 <script defer data-prime-state src="js/app-bridge.js"></script>
 <script defer src="js/history.js"></script>
-<script defer src="js/api-client.js"></script>
+<script defer src="js/api-client.js?v=20261203-bills"></script>
+<script defer src="js/credits.js?v=20261203-bill-query"></script>
 <script defer src="js/vendor/marked.min.js"></script>
 <script defer src="js/vendor/purify.min.js"></script>
 <script defer src="js/chat-markdown.js"></script>
-<script defer src="js/monitor-ai.js?v=20261124"></script>
-<script defer src="js/monitor.js?v=20261126-prepared"></script>
+<script defer src="js/monitor-ai.js?v=20261203-bills"></script>
+<script defer src="/js/plant-charts.js?v=20261209"></script>
+<script defer src="js/monitor.js?v=20261209-plant-charts"></script>
 <script defer src="js/intent-policy.js?v=20261117"></script>
 <script defer src="js/intent-awareness.js?v=20261126-prepared"></script>
-<script defer src="js/reminders.js?v=20261130-theme"></script>
+<script defer src="js/reminders.js?v=20261210-parameter-recommendation"></script>
 <script defer src="js/subscription-model.js"></script>
 <script defer src="js/subscriptions.js?v=20261126-report-reading"></script>
-<script defer src="js/strategy-model.js?v=20261124-scroll"></script>
-<script defer src="js/strategies.js?v=20261130-theme"></script>
-<script defer src="js/production-strategy.js?v=20261105-excel-card"></script>
+<script defer src="js/strategy-model.js?v=20261208-holiday-strategy"></script>
+<script defer src="js/strategies.js?v=20261208-strategy-confirm-chat"></script>
+<script defer src="js/production-strategy.js?v=20261208-strategy-confirm-chat"></script>
 <script defer src="js/media-hash.js"></script>
 <script defer src="js/multimodal.js"></script>
 <script defer src="js/human-support.js?v=20261118"></script>
 <script defer src="js/after-sales.js?v=20261118"></script>
 <script defer src="js/health.js?v=20261130-theme"></script>
 <script defer src="js/commissioning.js?v=20261126-prepared"></script>
-<script defer src="js/device-parameters.js?v=20261126-prepared"></script>
+<link rel="stylesheet" href="/css/parameter-assistant.css?v=20261210-parameter-recommendation">
+<script defer src="js/device-parameters.js?v=20261210-parameter-recommendation"></script>
 <script defer src="js/ess-soc-model.js?v=20261117"></script>
-<script defer src="js/ess-soc-settings.js?v=20261126-prepared"></script>
+<script defer src="js/ess-soc-settings.js?v=20261210-parameter-recommendation"></script>
 <script defer src="js/task-follow.js?v=20261110-chat-only"></script>
 <script defer src="js/operations-ui.js?v=20261110"></script>
 <script defer src="js/owner-memory.js?v=20261123-shortcut-row"></script>
-<script defer src="js/custom-skills-model.js?v=20261110-create-defaults"></script>
-<script defer src="js/custom-skills.js?v=20261124-skill-capsule"></script>
+<link rel="stylesheet" href="/css/household-skill.css?v=20261209-create-skill">
+<script defer src="/js/household-skill-model.js?v=20261209-reserve"></script>
+<script defer src="/js/household-skill.js?v=20261209-create-skill"></script>
+<script defer src="/js/shelly-skill.js?v=20261209-smart-home"></script>
+<script defer src="js/custom-skills-model.js?v=20261209-shelly-device-name"></script>
+<script defer src="js/custom-skills.js?v=20261209-smart-home"></script>
 <script defer src="js/design-model.js?v=20261124-brand-select"></script>
 <script defer src="js/simple-design.js?v=20261126-report-reading"></script>
-<script defer src="js/chat-skill-sheet.js?v=20261124-scroll"></script>
+<script defer src="js/chat-skill-sheet.js?v=20261208-holiday-strategy"></script>
 <script defer src="js/chat-history.js?v=20261125-legacy-layout"></script>
 <script defer src="js/xiaoyuan-menu.js?v=20261124-list"></script>
 <script defer src="js/reading-scroll.js?v=20261125-layout"></script>
 <script defer src="js/view-layout.js?v=20261127-split"></script>
+<link rel="stylesheet" href="/css/station.css?v=20261210-soc-surface">
 </head>
 <body>
 <script>
@@ -66,8 +77,12 @@
 </header>
 
 <div class="phone-slot" id="phone-slot"><div class="phone">
+  <div class="phone-cameras" aria-hidden="true">
+    <span class="phone-camera"></span>
+    <span class="phone-camera sensor"></span>
+    <span class="phone-camera"></span>
+  </div>
   <div class="screen">
-    <div class="dynamic-island"></div>
     <div class="statusbar">
       <span id="sb-time">11:32</span>
     </div>
@@ -82,12 +97,14 @@
       </nav>
 
       <div id="home-station">
+      <div class="station-overview">
       <div class="topbar-actions"><span class="act">电站实时监控</span></div>
       <div class="chip-row">
         <div class="chip on" data-f="all"><div class="n">0</div><div class="t">全部</div></div>
         <div class="chip" data-f="ok"><div class="n green">0</div><div class="t">正常</div></div>
         <div class="chip" data-f="fault"><div class="n red">0</div><div class="t">故障</div></div>
         <div class="chip" data-f="off"><div class="n">0</div><div class="t">断连</div></div>
+      </div>
       </div>
       <div class="searchbar">
         <div class="search">
@@ -118,7 +135,7 @@
             <span style="display:flex;align-items:center;gap:5px"><i class="ldot" style="background:#bf5af2"></i>电网</span>
           </div>
           <div id="live-chart"></div>
-          <div style="color:#5f6675;font-size:11.5px;margin-top:2px">数据来自光储仿真台 · 每 1 秒刷新</div>
+          <div class="stat-chart-note">数据来自光储仿真台 · 每 1 秒刷新</div>
         </div>
         <div class="card stat-chart">
           <div class="sc-title">发电量统计</div>
@@ -143,15 +160,15 @@
         <div class="card stat-social">
           <div class="sc-title">社会贡献</div>
           <div class="soc-grid">
-            <div class="soc" style="background:linear-gradient(180deg,#26303f,#131a26)">
+            <div class="soc">
               <div class="v">9.70 <i>吨</i></div><div class="sl">节约标准煤</div>
               <svg viewBox="0 0 100 44" preserveAspectRatio="xMidYMax slice"><path d="M0 44 V30 h22 v-6 h10 l6 6 h20 l8 8 h34" fill="none" stroke="#5a4632" stroke-width="7"/><path d="M52 22 l24 10" stroke="#8a6a45" stroke-width="3"/><circle cx="30" cy="20" r="4" fill="#8a6a45"/></svg>
             </div>
-            <div class="soc" style="background:linear-gradient(180deg,#2a3138,#161a20)">
+            <div class="soc">
               <div class="v">11.52 <i>吨</i></div><div class="sl">CO₂减排量</div>
               <svg viewBox="0 0 100 44" preserveAspectRatio="xMidYMax slice"><rect x="18" y="16" width="12" height="28" fill="#3c4450"/><rect x="46" y="10" width="14" height="34" fill="#4a5563"/><ellipse cx="52" cy="8" rx="16" ry="7" fill="#5d6875" opacity=".85"/><ellipse cx="70" cy="14" rx="12" ry="5" fill="#5d6875" opacity=".6"/></svg>
             </div>
-            <div class="soc" style="background:linear-gradient(180deg,#1d2f2b,#12201d)">
+            <div class="soc">
               <div class="v">20 <i>棵</i></div><div class="sl">等效植树量</div>
               <svg viewBox="0 0 100 44" preserveAspectRatio="xMidYMax slice"><path d="M18 44 V30 M10 34 18 20 26 34 Z M34 44 V26 M26 32 34 16 42 32 Z M52 44 V30 M44 36 52 22 60 36 Z" fill="#2e5c46" stroke="#2e5c46" stroke-width="3"/></svg>
             </div>
@@ -207,6 +224,7 @@
         </div>
         <span class="filter-btn"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M4 5h16l-6.5 8v6l-3-1.8V13L4 5z"/></svg></span>
       </div>
+      <div class="sk-actions"><button type="button" class="sk-secondary" onclick="globalThis.CustomSkills?.openShellyDevices()">家庭设备</button></div>
       <div id="dev-list"></div>
       <div style="height:8px"></div>
     </div>
@@ -262,6 +280,28 @@
         <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg>
       </div>
       <div style="height:14px"></div>
+      <section class="card credit-card" id="ai-credits" aria-labelledby="ai-credit-title">
+        <header class="credit-card-head"><h2 id="ai-credit-title">积分用量</h2><span class="credit-card-meta" data-credit="month"></span></header>
+        <div id="ai-credit-body" hidden>
+          <p class="credit-card-meta">本月累计消耗</p>
+          <p class="credit-card-total"><strong data-credit="used"></strong> / <span data-credit="limit"></span> 积分</p>
+          <progress aria-label="本月基础积分用量" max="6400000" value="0"></progress>
+          <dl>
+            <div><dt class="credit-card-meta">基础额度剩余</dt><dd><span data-credit="remaining"></span> 积分</dd></div>
+            <div><dt class="credit-card-meta">超额体验</dt><dd><span data-credit="overage"></span> 积分</dd></div>
+          </dl>
+          <p class="credit-card-meta credit-card-footer">所有用户共享 · <span data-credit="reset"></span>刷新</p>
+          <p class="credit-card-meta credit-card-near" id="ai-credit-near" hidden>本月基础积分已使用 80% 以上。</p>
+          <section class="credit-notice" id="ai-credit-notice" aria-labelledby="ai-credit-notice-title" hidden>
+            <h3 id="ai-credit-notice-title">本月基础积分已用完</h3>
+            <p>你可以继续使用。当前体验免费，无需支付费用。未来超额使用可能需要付费。</p>
+            <button type="button" id="ai-credit-continue">继续免费使用</button>
+          </section>
+          <p class="credit-continued" id="ai-credit-continued" role="status" tabindex="-1" hidden>已继续免费体验 · 当前费用 ¥0</p>
+        </div>
+        <p class="credit-card-meta credit-card-status" id="ai-credit-status" role="status">正在获取积分用量…</p>
+        <button type="button" class="credit-bill-entry" id="ai-credit-open-bill" aria-haspopup="dialog">查看月度账单 <span aria-hidden="true">›</span></button>
+      </section>
       <div class="card group">
         <div class="list-item" onclick="toast('消息中心')">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c8c8d0" stroke-width="1.7"><path d="M12 3.5a7.5 7.5 0 0 1 7.5 7.5v3.2l1.3 2.8H3.2l1.3-2.8V11A7.5 7.5 0 0 1 12 3.5z"/><path d="M9.8 20a2.3 2.3 0 0 0 4.4 0"/></svg>消息中心<span class="nbadge">19</span><svg class="chev" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:10px"><path d="m9 5 7 7-7 7"/></svg>
@@ -396,7 +436,7 @@
     <!-- 悬浮小源球 -->
     <div class="xy-ball-fab" id="xy-ball"><span class="xy-ball-art" data-xyart></span></div>
     <aside id="xy-reminder-float" class="xr-float" aria-label="小源主动提醒" hidden>
-      <div class="xr-heading"><span>✦ 小源提醒</span><button type="button" id="xr-open">去对话 <span id="xr-count"></span> ›</button></div>
+      <div class="xr-heading"><span>小源提醒</span><button type="button" id="xr-open">去对话 <span id="xr-count"></span> ›</button></div>
       <div id="xr-featured"></div>
     </aside>
 

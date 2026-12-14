@@ -6,9 +6,21 @@ import { renderMonthlyReport } from '../server/report.mjs';
 const plant = { id: 'P1', name: '三亚仿真电站', tz: 'Asia/Shanghai', invKw: 8000, tariff: { sym: '¥' }, batTemp: 30, soc: 50 };
 const snapshot = (utc, patch = {}) => ({ v: 3, ts: 1000, plants: [{ ...plant, ...patch }], time: { utc }, agg: {} });
 
-test('manual recommendation cases persist across accelerated snapshots, replay with new IDs, and reset stays cleared', () => {
+test('manual recommendation cases replay with new IDs and only the dated weather recommendation expires', () => {
   const now=Date.UTC(2026,10,4),utc=Date.UTC(2026,10,4),doc={snapshot:snapshot(utc)};
-  for(const type of ['saving','monthly_report','storage_upgrade','weather_backup'])setReminderScenario(doc,{plantId:'P1',type},now);
+  for(const type of ['saving','monthly_report','storage_upgrade'])setReminderScenario(doc,{plantId:'P1',type},now);
+  const riskAt=Date.parse('2026-11-05T10:00:00+08:00');
+  const backup={riskAt,endsAt:riskAt+21600000,date:'2026-11-05',mode:'offpeak',baselineKwh:4,reserveKwh:6,
+    criticalKw:1,extraCost:1,extraCycles:.1,currency:'CNY'};
+  setReminderScenario(doc,{plantId:'P1',type:'weather_backup',backup},now);
+  const weather=doc.assistant.events.find(e=>e.type==='weather-backup');
+  assert.match(weather.title,/明天台风伴随阴雨/);
+  assert.match(weather.summary,/光伏发电预计偏低/);
+  assert.match(weather.advice,/光伏暂时不发电/);
+  assert.match(weather.summary,/多留 2 度.*4 小时延长到 6 小时/);
+  assert.equal(weather.backup.riskAt,riskAt);
+  const sameDay={...doc,snapshot:snapshot(riskAt-3600000)};
+  assert.match(reminderFeed(sameDay,now).events.find(e=>e.id===weather.id).title,/^今天台风伴随阴雨/);
   assert.equal(doc.assistant.events.filter(e=>e.status==='active').length,4);
   assert.equal(doc.commands,undefined);
   const first=doc.assistant.events.find(e=>e.type==='saving-opportunity');
@@ -16,10 +28,54 @@ test('manual recommendation cases persist across accelerated snapshots, replay w
   const active=doc.assistant.events.filter(e=>e.type==='saving-opportunity'&&e.status==='active');
   assert.equal(active.length,1);assert.notEqual(active[0].id,first.id);
   doc.snapshot=snapshot(utc+2*86400000);evaluateReminders(doc,doc.snapshot,now+1000);
-  for(const type of ['saving-opportunity','storage-upgrade','weather-backup'])assert.ok(doc.assistant.events.some(e=>e.type===type&&e.status==='active'));
+  for(const type of ['saving-opportunity','storage-upgrade'])assert.ok(doc.assistant.events.some(e=>e.type===type&&e.status==='active'));
+  assert.equal(weather.status,'recovered');
   resetReminders(doc,now+2000);evaluateReminders(doc,doc.snapshot,now+3000);
   assert.equal(doc.assistant.events.filter(e=>e.status==='active').length,0);
   assert.ok(doc.assistant.events.some(e=>e.report));
+});
+
+test('weather reserve confirmation uses the authenticated stored recommendation and is idempotent', async()=>{
+  const now=Date.UTC(2026,10,4),riskAt=Date.parse('2026-11-05T10:00:00+08:00');
+  const initial=snapshot(now);initial.ts=now;initial.time.weatherReserveVersion=1;
+  let doc={snapshot:initial,commands:[],lease:{owner:'owner',expiresAt:now+60000}};
+  const backup={riskAt,endsAt:riskAt+21600000,date:'2026-11-05',mode:'offpeak',baselineKwh:4,reserveKwh:6,
+    criticalKw:1,extraCost:1,extraCycles:.1,currency:'CNY'};
+  setReminderScenario(doc,{type:'weather_backup',plantId:'P1',backup},now);
+  const id=doc.assistant.events[0].id;
+  const api=createWorkspaceApi({read:async()=>structuredClone(doc),update:async(_,fn)=>(doc=fn(structuredClone(doc)))},{now:()=>now});
+  const req=(plantId,token)=>new Request('http://solar.test/api/workspace/commands',{method:'POST',
+    headers:{Authorization:'Bearer '+token},body:JSON.stringify({id:id.replace(/[^\w-]/g,'-'),type:'weather-reserve',plantId,reminderId:id,backup:{reserveKwh:900}})});
+  const env={APP_CONTROL_TOKEN:'control'};
+  assert.equal((await api(req('P1','unknown'),env)).status,401);
+  assert.equal((await api(req('P2','control'),env)).status,409);
+  for(let i=0;i<2;i++) assert.equal((await api(req('P1','control'),env)).status,202);
+  assert.equal(doc.commands.length,1);
+  assert.equal(doc.commands[0].backup.reserveKwh,6);
+  setReminderScenario(doc,{type:'weather_backup',plantId:'P1',backup:null},now+1);
+  assert.equal(reminderFeed(doc,now).events[0].status,'recovered');
+});
+
+test('manually requested typhoon assessment stays visible without offering an inapplicable reserve command', async()=>{
+  const now=Date.UTC(2026,10,4),riskAt=Date.parse('2026-11-05T10:00:00+08:00');
+  const initial=snapshot(now,{closed:true});initial.ts=now;initial.time.weatherReserveVersion=1;
+  const input={type:'weather_backup',plantId:'P1',backup:null,assessment:{
+    riskAt,endsAt:riskAt+21600000,date:'2026-11-05',reason:'该电站当前无可用的自动并网储能，暂不推荐加备电。',
+  }};
+  let doc={snapshot:initial,commands:[],lease:{owner:'owner',expiresAt:now+60000}};
+  setReminderScenario(doc,input,now);
+  evaluateReminders(doc,initial,now+1000);
+  const [event]=reminderFeed(doc,now).events;
+  assert.equal(event.status,'active');
+  assert.match(event.title,/台风伴随阴雨，查看备电评估/);
+  assert.equal(event.assessment.reason,input.assessment.reason);
+  assert.equal(event.backup,undefined);
+  const api=createWorkspaceApi({read:async()=>structuredClone(doc),update:async(_,fn)=>(doc=fn(structuredClone(doc)))},{now:()=>now});
+  const request=new Request('http://solar.test/api/workspace/commands',{method:'POST',headers:{Authorization:'Bearer control'},
+    body:JSON.stringify({id:event.id.replace(/[^\w-]/g,'-'),type:'weather-reserve',plantId:'P1',reminderId:event.id})});
+  assert.equal((await api(request,{APP_CONTROL_TOKEN:'control'})).status,409);
+  assert.equal(doc.commands.length,0);
+  assert.equal(reminderFeed({...doc,snapshot:snapshot(riskAt)},now).events[0].status,'recovered');
 });
 
 test('monthly demo uses saved previous real month and labels any fallback as a fixed example',()=>{
