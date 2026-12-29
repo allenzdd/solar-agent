@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { createChatMedia } from './server/chat-media.mjs';
 import { createApi } from './server/api.mjs';
 import { createStaticHandler } from './server/static.mjs';
 import { createWorkspaceApi } from './server/workspace.mjs';
@@ -21,7 +22,8 @@ export function createServer(env = process.env, { fetchImpl, workspaceStore } = 
   const sharedStore=workspaceStore || createFileWorkspaceStore(env.DATA_DIR || path.join(root,'data'));
   const handleWorkspace=createWorkspaceApi(sharedStore);
   const serveStatic = createStaticHandler(path.join(root, 'public'));
-  return http.createServer(async (req, res) => {
+  const media = createChatMedia(env.DATA_DIR || path.join(root,'data'));
+  const server = http.createServer(async (req, res) => {
     const controller = new AbortController();
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
     try {
@@ -31,7 +33,8 @@ export function createServer(env = process.env, { fetchImpl, workspaceStore } = 
         method: req.method, headers: req.headers, signal: controller.signal,
         ...(!['GET', 'HEAD'].includes(req.method) ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
       });
-      const response = url.pathname.startsWith('/api/workspace/') && url.pathname!=='/api/workspace/chat' ? await handleWorkspace(request, env)
+      const response = url.pathname === '/api/chat-media' ? await media.handle(request)
+        : url.pathname.startsWith('/api/workspace/') && url.pathname!=='/api/workspace/chat' ? await handleWorkspace(request, env)
         : url.pathname.startsWith('/api/') ? await handleApi(request, env, { clientIp: req.socket.remoteAddress, workspaceStore:sharedStore }) : await serveStatic(request);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) await pipeline(Readable.fromWeb(response.body), res);
@@ -43,6 +46,10 @@ export function createServer(env = process.env, { fetchImpl, workspaceStore } = 
       res.end(JSON.stringify({ error: { code: 'internal_error', message: '服务异常，请稍后重试' } }));
     }
   });
+  const cleanup = setInterval(() => media.cleanup().catch(() => console.warn('聊天附件临时文件清理失败')), 15 * 60_000);
+  cleanup.unref();
+  server.once('close', () => clearInterval(cleanup));
+  return server;
 }
 
 if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

@@ -39,6 +39,10 @@ with workbench(wait_seconds=1800) as wb:
 
 离线回归测试运行 `python3 -B .agents/skills/solar-ecs-deploy/scripts/test_cloud_workbench.py`。测试用临时目录模拟传输，不访问 ECS。
 
+## 聊天附件归档
+
+按 [数据存储说明](../../../docs/data-storage.md) 使用 [archive_media.py](scripts/archive_media.py)。只归档用户发送且已满 30 天的聊天图片与视频，确认 Drive 的私有权限、父目录、大小及 SHA-256 后才可移除对应 ECS 原件。附件归档不发布应用，不重启服务。不得把媒体或网盘凭据混入发布包。
+
 ## 已配置 CLI 的手动检查
 
 1. 在可信、具有发布权限的环境中执行。原 Windows 安装可用 PowerShell 的 `Get-Command workbench.exe` 定位，也可检查 `C:\Program Files\workbench\workbench.exe`。Linux 需要同样支持 `exec`、`upload` 的已授权 Workbench CLI。使用 PATH 或将 `SOLAR_WORKBENCH_BIN` 设为可执行文件的绝对路径。设置 `SOLAR_ECS_INSTANCE_ID` 为从原发布配置核对过的实例 ID。不要从公网地址推断 ID，不要复制 Windows 会话缓存。
@@ -47,6 +51,7 @@ with workbench(wait_seconds=1800) as wb:
 
 ## 选择改动并打包
 
+- 安卓安装包由 Google Drive 私有归档，见 [Android 说明](../../../android/README.md)。ECS 发布清单排除 APK、安卓备用 ZIP、安装页和 `public/downloads/android/`。回滚或整站恢复时也不要重新开放已撤下的下载链接。
 - 列出本次修改和运行依赖，运行相关测试及 `npm test`。按显式相对路径清单打包，排除凭据、用户数据、开发工具和无关变更。微信网页与 Web 的同名脚本需要分别核对。
 - 通过 Workbench 在服务器读取目标文件的原始字节 SHA-256，和此次改动所基于的版本比较。记录旧、新哈希和新增文件应不存在的条件。若线上有额外变化，先合并差异。若目标均为新版，直接验收。
 - 文本原始哈希不同，可仅将 CRLF 转成 LF 做第二次比较。仅换行不同的文件跳过，清单仍记录线上原始哈希。二进制文件只比原始字节。中文路径缺失时检查历史解压乱码，必要时以 `name.encode("cp866").decode("utf-8")` 辅助定位，核实内容哈希后按新增路径补齐，保留旧路径和无关下载文件。

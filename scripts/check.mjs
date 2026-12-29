@@ -11,7 +11,7 @@ for (const args of [
   ['--test','tests/intent-awareness.test.mjs'],
   ['--test','tests/strategy-control.test.mjs','tests/strategy-ui.test.mjs'],
   ['--test','tests/agent-loop.test.mjs','tests/credits.test.mjs','tests/station-data.test.mjs','tests/extend-history.test.mjs'],
-  ['--test','tests/vision.test.mjs'],
+  ['--test','tests/vision.test.mjs','tests/chat-media.test.mjs'],
   ['--test','tests/owner-memory.test.mjs'],
   ['--test','tests/custom-skills.test.mjs'],
   ['--test','tests/commissioning.test.mjs'],

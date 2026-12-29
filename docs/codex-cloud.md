@@ -58,6 +58,8 @@ python3 android/build-cloud.py --keystore "$SOLAR_ANDROID_KEYSTORE"
 
 选择一种模式即可。签名时从 Google Drive 的 Codex/SolarAgent/Android-Signing/solar-agent.p12 读取原文件，在仓库外的私有临时目录中以 0600 权限保存，将 SOLAR_ANDROID_KEYSTORE 指向它，结束后无论成功失败都移除临时副本。密码由环境变量 SOLAR_ANDROID_SIGNING_PASSWORD 提供。只使用 solar-agent 别名，无自动生成密钥逻辑。签名和对齐检查通过后输出 android/build/solar-agent.apk。正式升级前单独核对已装版本的签名和 versionCode，递增版本并做真机覆盖测试。
 
+已验签的正式安装包按 [Android 归档说明](../android/README.md) 存放在私人 Google Drive 的 `Codex/SolarAgent/03-发布归档/Android/`。后续由 Codex 按版本取回，不再部署到 ECS。
+
 ### 微信 web-view
 
 正式工程为 wechat-webview。保留基础库 2.33.0、静态 web-view 和 blank 组件。依赖单独安装，运行第三方工具时排除无关的云端凭据。

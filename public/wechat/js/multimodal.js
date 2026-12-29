@@ -6,16 +6,60 @@
  const list=items=>{const ul=el('ul','mm-list');for(const s of items)ul.append(el('li','',s));return ul;};
  const durationText=value=>{const seconds=Math.max(0,Math.ceil(value||0));return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');};
  function displayedMedia(urls){const seen=new Set(),items=[];for(const url of urls){const info=media.get(url);if(info?.kind==='video'&&info.clipUrl){if(seen.has(info.clipUrl))continue;seen.add(info.clipUrl);items.push({...info,poster:url});}else items.push({...info,kind:'photo',url});}return items;}
- function renderUserMedia(urls,question){const row=addMsg('user',''),bubble=row.querySelector('.bubble'),gallery=el('div','mm-user-media');for(const item of displayedMedia(urls)){if(item.kind==='video'){const card=el('div','mm-video-card'),video=el('video');video.src=item.clipUrl;video.poster=item.poster;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'上传的视频');card.append(video,el('small','mm-video-caption','▶ 视频 · '+durationText(item.duration)));gallery.append(card);}else{const image=el('img');image.src=item.url;image.alt='上传的照片';gallery.append(image);}}bubble.append(gallery);if(question)bubble.append(el('div','',question));return row;}
- function renderAttachments(box,urls){box.replaceChildren();for(const item of displayedMedia(urls)){const thumb=el('div','xy-thumb mm-media-thumb');if(item.kind==='video'){const video=el('video');video.src=item.clipUrl;video.poster=item.poster;video.muted=true;video.preload='metadata';video.playsInline=true;thumb.append(video,el('span','mm-thumb-duration','▶ '+durationText(item.duration)));}else{const image=el('img');image.src=item.url;image.alt='待发送的照片';if(item.signature)image.dataset.visualSignature=JSON.stringify(item.signature);thumb.append(image);}const remove=button('×',()=>{if(item.kind==='video'){pendingImgs=pendingImgs.filter(url=>media.get(url)?.clipUrl!==item.clipUrl);}else pendingImgs=pendingImgs.filter(url=>url!==item.url);renderAttach();},'mm-thumb-remove');remove.setAttribute('aria-label',item.kind==='video'?'移除视频':'移除照片');thumb.append(remove);box.append(thumb);}}
- function clearMedia(){for(const video of document.querySelectorAll('#xy-chat video'))video.pause();for(const url of videoURLs)URL.revokeObjectURL(url);videoURLs.clear();media.clear();pendingImgs=[];lastScene=null;renderAttach();}
+ // Keep the original only while composing. One selected video may yield six preview frames.
+ const originals = new Map();
+ async function saveOriginals(urls, bubble) {
+  const files = [...originals].filter(([, frames]) => frames.some(f => urls.includes(f.url)));
+  originals.clear();
+  if (!files.length) return;
+  const status = el('small', 'mm-note', '正在保存原件，请保持页面打开…');
+  status.setAttribute('role', 'status');
+  bubble.append(status);
+  let failed = 0;
+  for (const [file, frames] of files) {
+   try {
+    const chunk = 768 * 1024;
+    let id = '';
+    for (let offset = 0; offset < file.size; offset += chunk) {
+     const end = Math.min(file.size, offset + chunk);
+     const response = await fetch('/api/chat-media', {
+      method: 'POST', credentials: 'same-origin', redirect: 'error',
+      headers: {
+       'Content-Type': file.type, 'X-Chat-Media': 'sent',
+       'X-Content-SHA256': frames[0].hash, 'X-File-Size': String(file.size),
+       'X-Offset': String(offset), 'X-Upload-Id': id
+      },
+      body: file.slice(offset, end), signal: AbortSignal.timeout(90000)
+     });
+     if (!response.ok) throw Error();
+     const data = await response.json();
+     if (end === file.size) {
+      if (response.status !== 201 || !data.saved) throw Error();
+     } else {
+      if (response.status !== 202 || !data.id || data.offset !== end) throw Error();
+      id = data.id;
+     }
+    }
+   } catch { failed++; }
+  }
+  status.textContent = failed ? failed + ' 个原件未保存，请保留本地文件。' : '原件已保存';
+ }
+ function renderUserMedia(urls,question){const row=addMsg('user',''),bubble=row.querySelector('.bubble'),gallery=el('div','mm-user-media');for(const item of displayedMedia(urls)){if(item.kind==='video'){const card=el('div','mm-video-card'),video=el('video');video.src=item.clipUrl;video.poster=item.poster;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'上传的视频');card.append(video,el('small','mm-video-caption','▶ 视频 · '+durationText(item.duration)));gallery.append(card);}else{const image=el('img');image.src=item.url;image.alt='上传的照片';gallery.append(image);}}bubble.append(gallery);void saveOriginals(urls,bubble);if(question)bubble.append(el('div','',question));return row;}
+ function renderAttachments(box,urls){box.replaceChildren();for(const item of displayedMedia(urls)){const thumb=el('div','xy-thumb mm-media-thumb');if(item.kind==='video'){const video=el('video');video.src=item.clipUrl;video.poster=item.poster;video.muted=true;video.preload='metadata';video.playsInline=true;thumb.append(video,el('span','mm-thumb-duration','▶ '+durationText(item.duration)));}else{const image=el('img');image.src=item.url;image.alt='待发送的照片';if(item.signature)image.dataset.visualSignature=JSON.stringify(item.signature);thumb.append(image);}const remove=button('×',()=>{if(item.kind==='video'){pendingImgs=pendingImgs.filter(url=>media.get(url)?.clipUrl!==item.clipUrl);}else pendingImgs=pendingImgs.filter(url=>url!==item.url);for(const [file,frames] of originals)if(!frames.some(f=>pendingImgs.includes(f.url)))originals.delete(file);renderAttach();},'mm-thumb-remove');remove.setAttribute('aria-label',item.kind==='video'?'移除视频':'移除照片');thumb.append(remove);box.append(thumb);}
+  if (urls.length && originals.size) {
+   const notice = el('small', 'mm-note', '发送后，图片和视频原件将在服务器保存 30 天，再转存到运营方的私人 Google Drive。请勿发送敏感资料。');
+   notice.style.flexBasis = '100%';
+   box.append(notice);
+  }
+ }
+ function clearMedia(){originals.clear();for(const video of document.querySelectorAll('#xy-chat video'))video.pause();for(const url of videoURLs)URL.revokeObjectURL(url);videoURLs.clear();media.clear();pendingImgs=[];lastScene=null;renderAttach();}
  const openChat=()=>{openXY();document.getElementById('xy-intro').classList.add('hide');document.getElementById('xy-chat').classList.add('on');};
  function modal(title,build){const focus=document.activeElement,layer=el('section','mm-layer');layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');layer.setAttribute('aria-label',title);const head=el('header','mm-head'),body=el('div','mm-body');const close=()=>{layer.remove();if(focus?.isConnected)focus.focus();};const x=button('✕',close);x.setAttribute('aria-label','关闭'+title);head.append(el('h2','',title),x);layer.append(head,body);screen.append(layer);build(body,close);x.focus();layer.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const nodes=[...layer.querySelectorAll('button,input,select')].filter(n=>!n.disabled&&n.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});return layer;}
  const jpg=(source,w,h)=>{const k=Math.min(1,960/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext('2d').drawImage(source,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.76);};
  async function readPhoto(file){const url=URL.createObjectURL(file);try{const image=new Image();image.src=url;await image.decode();const data=jpg(image,image.naturalWidth,image.naturalHeight);const hash=global.MediaEvidence.sha256(new Uint8Array(await file.arrayBuffer()));return [{url:data,kind:'photo',name:file.name,hash,signature:global.MediaEvidence.visualFingerprint(image)}];}finally{URL.revokeObjectURL(url);}}
  async function readVideo(file,slots){if(file.size>80*1024*1024)throw Error('视频请控制在80 MB以内');const url=URL.createObjectURL(file),v=document.createElement('video');let retained=false;v.preload='auto';v.muted=true;v.playsInline=true;const wait=(event,action)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>finish(Error('视频读取超时，请换用MP4或截取照片')),15000);const ok=()=>finish(),bad=()=>finish(Error('浏览器无法解码这个视频，请换用MP4或上传关键画面'));function finish(error){clearTimeout(timer);v.removeEventListener(event,ok);v.removeEventListener('error',bad);error?reject(error):resolve();}v.addEventListener(event,ok,{once:true});v.addEventListener('error',bad,{once:true});action();});
   try{await wait('loadeddata',()=>{v.src=url;v.load();});if(!Number.isFinite(v.duration)||v.duration<=0||v.duration>120)throw Error('请选择2分钟以内的视频');const hash=global.MediaEvidence.sha256(new Uint8Array(await file.arrayBuffer())),frames=[],count=Math.min(6,slots);for(let i=0;i<count;i++){const time=Math.max(.01,Math.min(v.duration-.01,v.duration*(i+.5)/count));await wait('seeked',()=>{v.currentTime=time;});frames.push({url:jpg(v,v.videoWidth,v.videoHeight),kind:'video',name:file.name,time:Math.round(time*10)/10,duration:v.duration,hash,clipUrl:url});}retained=true;videoURLs.add(url);return frames;}finally{v.removeAttribute('src');v.load();if(!retained)URL.revokeObjectURL(url);}}
- async function pickFiles(files){if(preparing)return;preparing=true;try{for(const file of Array.from(files||[])){const slots=MAX_IMG-pendingImgs.length;if(slots<=0){toast('一次最多6张照片或视频关键帧');break;}try{if(file.size>80*1024*1024)throw Error('文件过大，请选择80 MB以内的文件');toast(file.type.startsWith('video/')?'正在提取视频关键帧…':'正在读取照片…');const frames=file.type.startsWith('video/')?await readVideo(file,slots):file.type.startsWith('image/')?await readPhoto(file):(()=>{throw Error('请选择照片或视频文件');})();for(const frame of frames){pendingImgs.push(frame.url);media.set(frame.url,frame);if(media.size>24)media.delete(media.keys().next().value);}renderAttach();toast(file.type.startsWith('video/')?'视频已添加，可直接发送':'照片已添加，可继续选择或发送');}catch(error){openChat();addMsg('ai',error.message+'。你也可以描述指示灯状态，或打开“多模态识别演示”继续体验。');}}}finally{preparing=false;renderAttach();}}
+ async function pickFiles(files){if(preparing)return;preparing=true;try{for(const file of Array.from(files||[])){const slots=MAX_IMG-pendingImgs.length;if(slots<=0){toast('一次最多6张照片或视频关键帧');break;}try{if(file.size>80*1024*1024)throw Error('文件过大，请选择80 MB以内的文件');toast(file.type.startsWith('video/')?'正在提取视频关键帧…':'正在读取照片…');const frames=file.type.startsWith('video/')?await readVideo(file,slots):file.type.startsWith('image/')?await readPhoto(file):(()=>{throw Error('请选择照片或视频文件');})();originals.set(file,frames);for(const frame of frames){pendingImgs.push(frame.url);media.set(frame.url,frame);if(media.size>24)media.delete(media.keys().next().value);}renderAttach();toast(file.type.startsWith('video/')?'视频已添加，可直接发送':'照片已添加，可继续选择或发送');}catch(error){openChat();addMsg('ai',error.message+'。你也可以描述指示灯状态，或打开“多模态识别演示”继续体验。');}}}finally{preparing=false;renderAttach();}}
  function sourceLabel(ctx){return ctx.result?.source==='annotated-doorway'?'门洞右侧墙面布局 · Demo方案示意':ctx.result?.source==='annotated-site'?'已匹配安装空间Demo素材 · 非现场安装许可':ctx.result?.source==='annotated-video'?'已匹配用户标注的演示视频 · 手册规则解读':ctx.demo?'内置演示案例 · 非上传素材识别':ctx.result?.source==='vision'?'视觉模型初筛 · 请现场核验':'已接收素材 · 视觉识别暂不可用，以下为补充信息引导';}
  function heading(box,icon,title,ctx){const h=el('div','mm-card-head');h.append(el('span','mm-icon',icon),el('strong','',title));box.append(h,el('small','mm-source',sourceLabel(ctx)));}
  function record(ctx,text){convo.history.push({role:'user',content:ctx.question||'分析上传素材'},{role:'assistant',content:text});}
