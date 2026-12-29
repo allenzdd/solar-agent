@@ -19,16 +19,16 @@
 
 ## 沿用现有生产配置
 
-### 从原电脑交接
+### 模型与发布交接
 
-1. 在原电脑定位 `solar-ecs-deploy` 的 SKILL.md 和依赖脚本，检查并移除其中写死的口令、密钥和本机绝对路径。将可共享的技能放入仓库 `.agents/skills/solar-ecs-deploy/`，确认依赖在 Linux 可用。通过代码审查后合入云端任务使用的分支。
-2. 在云环境密钥配置中绑定开发所需的模型凭据。需要云端发布时，按原技能约定配置受限的 ECS 部署身份及可信主机指纹。只把发布凭据提供给可信的发布任务。生产服务可继续读取 ECS 上已有的配置。
-3. 从新任务验证技能可见、开发实例的 /api/health 返回 configured 为 true，再用开发数据验证一次问答。发布前先只读核对 SSH 主机身份、部署目录和服务状态。首次实际发布后再确认云端发布流程可用。
+1. 在 Codex 的「设置 → Codex Cloud → Personal vault」中添加模型的网络密钥。原电脑若已有对应环境变量，可用「Import local variables」一次性导入选中的变量。只在 .env 文件中保存的值可在原电脑上直接填入密钥设置。不要把值贴到聊天里。
+2. 在 solar-agent 环境的 HTTP secrets 中将个人密钥绑定为 `DEEPSEEK_API_KEY`，允许的域名填写实际模型主机名，默认 `api.deepseek.com`。使用独立视觉服务时单独绑定 `VISION_API_KEY` 和对应域名。保存设置并在新任务中验证。开发实例的 /api/health 返回 configured 为 true 只表明读到了配置，需用开发数据完成一次问答才能证明凭据有效。
+3. 仓库已带有[发布技能](../.agents/skills/solar-ecs-deploy/SKILL.md)。原电脑通过阿里云 Workbench 发布。在可信发布环境中安装兼容的 CLI 并通过阿里云授权，设置 `SOLAR_ECS_INSTANCE_ID`，在仓库根目录运行 `node .agents/skills/solar-ecs-deploy/scripts/check-target.mjs`。检查使用原项目默认的本机端口 8788，实际端口不同需先核对。检查通过后再比对本次文件基线。不要将登录会话、个人凭据或生产口令分发给普通开发任务。
+4. 跨端同步时，模型凭据和部署授权各自验证。开发实例生成的控制口令只用于开发。线上 ECS 继续使用原有配置。
 
 ### 核对清单
 
 - 线上入口为 https://fssolarhw.online 。保留 ECS 的 .env、DATA_DIR、workspace.json、history.json、反向代理和证书。发布前先核实实际路径、备份与回滚方式。
 - 核对 DEEPSEEK_API_KEY、DEEPSEEK_MODEL、DEEPSEEK_BASE_URL、可选 VISION_API_KEY、VISION_BASE_URL、VISION_MODEL，以及 MANAGER_TOKEN 和 APP_CONTROL_TOKEN。视觉密钥缺省时回退至模型密钥。其余限流和超时项见 .env.example。仅检查配置状态，不记录值。
-- 按 AGENTS.md 沿用 solar-ecs-deploy。需从原电脑核对技能文件、依赖脚本、SSH 主机别名、端口、用户、主机指纹、认证来源、服务名和发布目录。云端须通过安全凭据配置取得授权。缺少技能时不能用 scripts/local-deploy.mjs 代替，它只启动本地服务。
 - 微信核对 AppID、业务域名和上传权限。安卓更新须沿用原签名及别名，Windows 用户加密的密码文件需在原账户下处理，详见 ../android/README.md。不要重新生成生产签名。
 - 不将私钥、签名文件、密码或生产数据提交至 Git。实际发布后核对健康接口、各端入口、数据连续性和版本。
