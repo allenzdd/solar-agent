@@ -15,6 +15,10 @@ const cli = override || (process.platform === 'win32' ? 'workbench.exe' : 'workb
 
 function run(args, error) {
   const result = spawnSync(cli, args, { timeout: 60000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (result.status !== 0 && /Forbidden\.ResourceSessionLimit\b/.test(result.stderr + result.stdout)) {
+    console.error('Workbench 活动会话已达上限。等待释放后复用同一配置重试，勿关闭他人会话。');
+    process.exit(75);
+  }
   if (result.error || result.status !== 0) fail(error);
   return result.stdout;
 }

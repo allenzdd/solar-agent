@@ -72,12 +72,14 @@ check 使用默认项目属性做本地编译，生成 tools/out/local-check.zip
 
 仅在获准远程操作时使用 preview 或 upload，后面附明确的三段版本号。需传入 SOLAR_WECHAT_KEY_PATH 指向仓库外的微信代码上传密钥，并核对 CI 出口 IP 白名单、微信服务连通性及主体资格。preview 生成 tools/out/preview.png，upload 上传开发版。两者都不提交审核或正式发布。不得复用原电脑的登录缓存。
 
-### ECS 只读核对
+### ECS 只读核对与发布
 
 ```sh
-python3 .agents/skills/solar-ecs-deploy/scripts/cloud-check.py
+python3 -B .agents/skills/solar-ecs-deploy/scripts/cloud-check.py
 ```
 
 仅在可信环境绑定 ALIBABA_CLOUD_ACCESS_KEY_ID 和 ALIBABA_CLOUD_ACCESS_KEY_SECRET。脚本校验固定版本的官方 Workbench，使用临时 CredentialsCmd 配置。若未设置 SOLAR_ECS_INSTANCE_ID，则只在北京区列表中查找已确认实例的指纹，找不到时停止。更换实例需重新核对。该检查不验证上传权限。发布前仍须按仓库技能逐文件比对、备份和准备回滚。Workbench 非交互 shell 未必有 node，发布涉及后端时应核实服务实际使用的运行时。
 
-以 e6e9366 为基线的首次只读核对发现，线上 workspace.mjs 仅少一行注释，static.mjs 缺少 .txt 映射，build.mjs 使用历史构建逻辑。线上 monitor.js 缺少两处微信跳转保护，desktop.css 的浅色、桌面外观和消息卡片规则有差异。以上五个文件未做覆盖。后续发布须重新取实际基线。
+实际发布请直接按[发布技能](../.agents/skills/solar-ecs-deploy/SKILL.md)使用 `cloud_workbench.workbench()`，在同一会话中完成预检、传输和验收。仅在排查连通性时单独运行上述只读命令。会话上限、OSS 连接拒绝、分段续传及退出清理均见技能中的故障处理表。
+
+首次只读核对发现的差异已经过后续发布处理。以 `c2ae6d3` 发布时更新了 6 个运行文件、补齐 2 个中文路径，保留历史乱码文件和独立下载资源。独立构建脚本未作为 Node 运行依赖上传。下次仍须重新核对线上原始字节和当前进程，不能复用历史差异清单。
