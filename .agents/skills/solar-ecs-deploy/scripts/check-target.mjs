@@ -14,7 +14,7 @@ if (override && !isAbsolute(override)) fail('SOLAR_WORKBENCH_BIN 需要绝对路
 const cli = override || (process.platform === 'win32' ? 'workbench.exe' : 'workbench');
 
 function run(args, error) {
-  const result = spawnSync(cli, args, { timeout: 30000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const result = spawnSync(cli, args, { timeout: 60000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.error || result.status !== 0) fail(error);
   return result.stdout;
 }
@@ -26,7 +26,13 @@ const command = [
   'test -f .solar-monitor-managed',
   'test -d "$(readlink -f current)"',
   'systemctl is-active --quiet solar-monitor',
-  'curl -fsS --max-time 5 http://127.0.0.1:8788/api/health | node -e \'if (JSON.parse(require("fs").readFileSync(0,"utf8")).service !== "solar-monitor") process.exit(1)\'',
+  // Non-interactive Workbench shells may not inherit the service's Node PATH.
+  'health=$(curl -fsS --max-time 5 http://127.0.0.1:8788/api/health)',
+  'if command -v python3 >/dev/null 2>&1; then',
+  `  printf %s "$health" | python3 -c 'import sys,json;sys.exit(json.load(sys.stdin).get("service")!="solar-monitor")'`,
+  'else',
+  `  printf %s "$health" | node -e 'if (JSON.parse(require("fs").readFileSync(0,"utf8")).service !== "solar-monitor") process.exit(1)'`,
+  'fi',
   'echo solar-monitor-ready'
 ].join('\n');
 const output = run(['exec', '-i', instance, '-r', 'cn-beijing', '--timeout', '20', '-c', command],

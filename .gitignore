@@ -13,3 +13,11 @@ lt-*.log
 .test-data/
 .deploy/
 debug.log
+
+# Cloud signing and WeChat CI material
+*.p12
+*.pfx
+*.jks
+*.keystore
+private.*.key
+*.apk

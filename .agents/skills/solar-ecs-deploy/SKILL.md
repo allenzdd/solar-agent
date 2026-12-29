@@ -25,3 +25,7 @@ description: 按光伏 Agent 仓库的发布约定，通过阿里云 Workbench �
 2. 替换前将原文件和权限备份至 /opt/solar-monitor/backups/，记录本次新增路径。在目标文件所在文件系统暂存并逐文件原子替换，保留服务账户读取权限。数据迁移须单独明确范围并备份。
 3. Node 直接提供的静态文件通常无需重启。后端改动通过语法检查后重启 solar-monitor。先查服务器本机 HTTP，再从公网验证 /api/health、受影响入口及功能。比对静态响应与发布包的哈希。public/index.html 对应 /app/，public/simulator.html 对应 /manage/，微信页为 /wechat/index.html。
 4. 验收失败则恢复本次备份，撤销本次新增且未被其他发布修改的文件。若还原后端须重新启动并复核。若中途失联，先查远端哈希、备份及服务状态再决定后续动作。报告验证范围、线上入口和实际备份位置。
+
+## Codex Cloud 只读入口
+
+在已绑定阿里云凭据的可信 Linux x86-64 云端任务中，可以运行 `python3 .agents/skills/solar-ecs-deploy/scripts/cloud-check.py`。脚本校验 Workbench 安装包，临时配置 CredentialsCmd，按已确认的实例指纹选定目标并调用 check-target.mjs。详见 docs/codex-cloud.md。只读检查不会上传或发布。

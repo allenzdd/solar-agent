@@ -1,0 +1,7 @@
+{
+  "name": "solar-wechat-cloud",
+  "private": true,
+  "dependencies": {
+    "miniprogram-ci": "2.1.31"
+  }
+}

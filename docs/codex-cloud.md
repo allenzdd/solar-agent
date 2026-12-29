@@ -32,3 +32,52 @@
 - 核对 DEEPSEEK_API_KEY、DEEPSEEK_MODEL、DEEPSEEK_BASE_URL、可选 VISION_API_KEY、VISION_BASE_URL、VISION_MODEL，以及 MANAGER_TOKEN 和 APP_CONTROL_TOKEN。视觉密钥缺省时回退至模型密钥。其余限流和超时项见 .env.example。仅检查配置状态，不记录值。
 - 微信核对 AppID、业务域名和上传权限。安卓更新须沿用原签名及别名，Windows 用户加密的密码文件需在原账户下处理，详见 ../android/README.md。不要重新生成生产签名。
 - 不将私钥、签名文件、密码或生产数据提交至 Git。实际发布后核对健康接口、各端入口、数据连续性和版本。
+
+## Linux 云端任务操作
+
+在仓库根目录执行。新的云端任务应先检查分支和工作区，保留尚未提交的修改。下面的检查不会发布应用。
+
+### 开发实例与模型
+
+```sh
+npm test
+node scripts/cloud-check.mjs
+node scripts/cloud-check.mjs --model
+```
+
+检查脚本使用回环地址、随机端口、临时数据和随机开发口令，退出后清理临时数据。最后一条会通过开发实例发起一次最多 32 个输出 token 的真实连接测试，可能产生模型费用。只有收到预期回复才算通过。线上健康接口的 configured 字段不能验证云端开发密钥。
+
+### Android 原签名构建
+
+在 Linux x86-64 使用 Python 3.11+、curl、unzip、含 jdk.compiler 模块的 Java 21。指定 ANDROID_SDK_ROOT 或 ANDROID_HOME 时需已有 Platform 36 和 Build Tools 36.0.0。否则脚本从 Google 下载并校验固定版本，语音资源使用 Windows 工程的校验清单。依赖缓存和输出分别位于 android/dependencies、android/build。
+
+```sh
+python3 android/build-cloud.py --unsigned
+python3 android/build-cloud.py --keystore "$SOLAR_ANDROID_KEYSTORE"
+```
+
+选择一种模式即可。签名时从 Google Drive 的 Codex/SolarAgent/Android-Signing/solar-agent.p12 读取原文件，在仓库外的私有临时目录中以 0600 权限保存，将 SOLAR_ANDROID_KEYSTORE 指向它，结束后无论成功失败都移除临时副本。密码由环境变量 SOLAR_ANDROID_SIGNING_PASSWORD 提供。只使用 solar-agent 别名，无自动生成密钥逻辑。签名和对齐检查通过后输出 android/build/solar-agent.apk。正式升级前单独核对已装版本的签名和 versionCode，递增版本并做真机覆盖测试。
+
+### 微信 web-view
+
+正式工程为 wechat-webview。保留基础库 2.33.0、静态 web-view 和 blank 组件。依赖单独安装，运行第三方工具时排除无关的云端凭据。
+
+```sh
+d=$(mktemp -d)
+env -i PATH="$PATH" HOME="$d" HTTPS_PROXY="$HTTPS_PROXY" NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS" npm ci --prefix wechat-webview/tools/cloud --ignore-scripts --no-audit --no-fund
+env -i PATH="$PATH" HOME="$d" HTTPS_PROXY="$HTTPS_PROXY" NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS" node wechat-webview/tools/cloud/build.cjs check
+```
+
+check 使用默认项目属性做本地编译，生成 tools/out/local-check.zip。微信文件扩展名接口不可用时 SDK 使用内置列表。该结果不证明账号权限、域名或真机兼容性。临时 HOME 包含 npm 和编译缓存，任务结束后可清理。
+
+仅在获准远程操作时使用 preview 或 upload，后面附明确的三段版本号。需传入 SOLAR_WECHAT_KEY_PATH 指向仓库外的微信代码上传密钥，并核对 CI 出口 IP 白名单、微信服务连通性及主体资格。preview 生成 tools/out/preview.png，upload 上传开发版。两者都不提交审核或正式发布。不得复用原电脑的登录缓存。
+
+### ECS 只读核对
+
+```sh
+python3 .agents/skills/solar-ecs-deploy/scripts/cloud-check.py
+```
+
+仅在可信环境绑定 ALIBABA_CLOUD_ACCESS_KEY_ID 和 ALIBABA_CLOUD_ACCESS_KEY_SECRET。脚本校验固定版本的官方 Workbench，使用临时 CredentialsCmd 配置。若未设置 SOLAR_ECS_INSTANCE_ID，则只在北京区列表中查找已确认实例的指纹，找不到时停止。更换实例需重新核对。该检查不验证上传权限。发布前仍须按仓库技能逐文件比对、备份和准备回滚。Workbench 非交互 shell 未必有 node，发布涉及后端时应核实服务实际使用的运行时。
+
+以 e6e9366 为基线的首次只读核对发现，线上 workspace.mjs 仅少一行注释，static.mjs 缺少 .txt 映射，build.mjs 使用历史构建逻辑。线上 monitor.js 缺少两处微信跳转保护，desktop.css 的浅色、桌面外观和消息卡片规则有差异。以上五个文件未做覆盖。后续发布须重新取实际基线。
